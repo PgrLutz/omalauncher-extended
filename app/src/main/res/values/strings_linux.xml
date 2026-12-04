@@ -172,7 +172,7 @@
     <string name="linux_cpu_pinning_off">off · for programs started from now on</string>
     <string name="linux_ksu_title">KernelSU root chroot</string>
     <string name="linux_ksu_active">active · real chroot via su --mount-master · full /sys, /sdcard and pm access</string>
-    <string name="linux_ksu_waiting">waiting · grant superuser &amp; Global namespace in KernelSU Manager (falling back to proot)</string>
+    <string name="linux_ksu_waiting">waiting · grant superuser (Default profile) in KernelSU Manager (falling back to proot)</string>
     <string name="linux_ksu_off">off · using unprivileged proot · restart session after changing</string>
     <string name="linux_session_title">session</string>
     <string name="linux_session_running">running · Linux apps, terminals and agents work</string>

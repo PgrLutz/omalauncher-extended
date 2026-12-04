@@ -292,11 +292,13 @@ class PhoneBridge(
 
     private fun rootStatus(mode: String?): Answer {
         val avail = KernelSu.available(force = true)
+        val capable = KernelSu.chrootCapable()
         if (mode == null) {
             return Answer.Ok(
                 Obj(
                     mapOf(
                         "available" to bool(avail),
+                        "chrootCapable" to bool(capable),
                         "chroot" to bool(proot.ksuActive),
                     ),
                 ),
@@ -308,6 +310,7 @@ class PhoneBridge(
                 Obj(
                     mapOf(
                         "available" to bool(false),
+                        "chrootCapable" to bool(false),
                         "chroot" to bool(false),
                         "suBinary" to Str(KernelSu.suBinary()),
                     ),
@@ -326,7 +329,7 @@ class PhoneBridge(
             }.getOrNull()
         val chrootTest =
             runCatching {
-                val cmd = proot.ksuCommand("id; uname -r; ls -ld /dev/null /dev/ptmx /dev/pts /tmp /run/user/0 /sdcard 2>&1; dd if=/dev/urandom bs=4 count=1 2>/dev/null | wc -c")
+                val cmd = proot.ksuCommand("id; uname -r; echo PULSE_SERVER=\$PULSE_SERVER; ls -ld /dev/null /dev/ptmx /dev/pts /tmp /run/user/0 /sdcard 2>&1; dd if=/dev/urandom bs=4 count=1 2>/dev/null | wc -c")
                 val proc =
                     ProcessBuilder(cmd).apply {
                         environment().apply {
@@ -375,6 +378,8 @@ class PhoneBridge(
             Obj(
                 mapOf(
                     "available" to bool(avail),
+                    "chrootCapable" to bool(capable),
+                    "capEff" to Str(KernelSu.capEff()),
                     "chroot" to bool(proot.ksuActive),
                     "suBinary" to Str(KernelSu.suBinary()),
                     "suId" to Str(suId?.output.orEmpty()),

@@ -724,7 +724,7 @@ class Runtime(
             val tail = ArrayDeque<String>()
             val code =
                 runCatching {
-                    proot.run("exec $command", keepChildren) {
+                    proot.run("exec $command", keepChildren, forceProot = true) {
                         lines++
                         if (tail.size >= 40) tail.removeFirst()
                         tail.addLast(it)

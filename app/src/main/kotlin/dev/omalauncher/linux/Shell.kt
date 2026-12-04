@@ -112,9 +112,10 @@ class OutputTail(
 fun Proot.run(
     script: String,
     keepChildren: Boolean = false,
+    forceProot: Boolean = false,
     onLine: (String) -> Unit = {},
 ): Int {
-    val process = process(script, keepChildren).start()
+    val process = process(script, keepChildren, forceProot).start()
     process.inputStream.bufferedReader().use { forEachOutputLine(it, onLine) }
     return process.waitFor()
 }

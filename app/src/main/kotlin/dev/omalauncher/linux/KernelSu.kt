@@ -35,6 +35,10 @@ object KernelSu {
 
     @Volatile private var cachedAvailable: Boolean? = null
 
+    @Volatile private var cachedChrootCapable: Boolean = false
+
+    @Volatile private var cachedCapEff: String = ""
+
     @Volatile private var probedAt = 0L
 
     @Volatile private var cachedTemps: Pair<Long, Map<String, Double>>? = null
@@ -81,12 +85,58 @@ object KernelSu {
         return probeNow()
     }
 
+    fun chrootCapable(force: Boolean = false): Boolean {
+        if (!available(force = force)) return false
+        return cachedChrootCapable
+    }
+
+    fun capEff(): String = cachedCapEff
+
     private fun probeNow(): Boolean {
         val now = System.currentTimeMillis()
-        val ok = runCatching { exec("id -u", timeoutSeconds = 3) }.getOrNull()?.let { it.ok && it.output.trim() == "0" } == true
+        val res = runCatching { exec("id -u; grep '^CapEff:' /proc/self/status 2>/dev/null || true", timeoutSeconds = 3) }.getOrNull()
+        val parsed = res?.takeIf { it.ok }?.let { parseProbeOutput(it.output) }
+        val ok = parsed?.first == true
         cachedAvailable = ok
+        cachedChrootCapable = ok && (parsed?.second == true)
+        cachedCapEff = parsed?.third.orEmpty()
         probedAt = now
         return ok
+    }
+
+    internal fun parseProbeOutput(text: String): Triple<Boolean, Boolean, String> {
+        val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val isRoot = lines.firstOrNull() == "0"
+        val capHex =
+            lines.firstOrNull { it.startsWith("CapEff:") }
+                ?.substringAfter(':')
+                ?.trim()
+                .orEmpty()
+        val hasCaps = isRoot && (capHex.isEmpty() || parseCapEffHasChroot(capHex))
+        return Triple(isRoot, hasCaps, capHex)
+    }
+
+    internal fun parseCapEffHasChroot(capHex: String): Boolean {
+        val bits = capHex.trim().removePrefix("0x").removePrefix("0X").toULongOrNull(16) ?: return false
+        val required = (1UL shl 1) or (1UL shl 18) or (1UL shl 21)
+        return (bits and required) == required
+    }
+
+    fun killTree(rootPid: Int): Boolean {
+        if (rootPid <= 1 || !available()) return false
+        val script =
+            "pids=$rootPid; queue=$rootPid; " +
+                "for _ in 1 2 3 4; do " +
+                "[ -n \"\$queue\" ] || break; next=''; " +
+                "for f in /proc/[0-9]*/stat; do " +
+                "read -r line <\"\$f\" 2>/dev/null || continue; " +
+                "rest=\${line##*) }; set -- \$rest; " +
+                "case \" \$queue \" in *\" \$2 \"*) " +
+                "c=\${f#/proc/}; c=\${c%/stat}; " +
+                "case \" \$pids \" in *\" \$c \"*) ;; *) pids=\"\$c \$pids\"; next=\"\$next \$c\" ;; esac ;; " +
+                "esac; done; queue=\$next; done; " +
+                "kill -9 \$pids 2>/dev/null || true"
+        return runCatching { exec(script, timeoutSeconds = 3).ok }.getOrDefault(false)
     }
 
     fun exec(

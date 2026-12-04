@@ -55,7 +55,7 @@ class Proot(
     var ksuChroot by mutableStateOf(prefs.getBoolean(KSU_CHROOT, false))
         private set
 
-    val ksuActive: Boolean get() = ksuChroot && chrootScript.isFile && KernelSu.available()
+    val ksuActive: Boolean get() = ksuChroot && chrootScript.isFile && KernelSu.chrootCapable()
 
     fun changeKsuChroot(on: Boolean) {
         ksuChroot = on
@@ -137,7 +137,7 @@ class Proot(
     /** Call once, before any guest runs. */
     fun prepare() {
         installChrootScript()
-        val useKsu = ksuChroot && KernelSu.available(force = true)
+        val useKsu = ksuChroot && KernelSu.chrootCapable(force = true)
         if (useKsu) {
             thread(name = "ksu-grant", isDaemon = true) { KernelSu.grantAppPrivileges(context.packageName) }
             clearContents(tmpDir)
@@ -201,7 +201,10 @@ class Proot(
      * fails. glycin and Codex look for bwrap on PATH, where /usr/local/bin precedes the package's /usr/bin.
      */
     fun managed(): List<Managed> =
-        listOf(Managed.asset(context, "bwrap-shim.sh", File(rootfs, "usr/local/bin/bwrap"), Policy.Owned, executable = true)) +
+        listOf(
+            Managed.asset(context, "bwrap-shim.sh", File(rootfs, "usr/local/bin/bwrap"), Policy.Owned, executable = true),
+            Managed.asset(context, "android-su.sh", File(rootfs, "usr/local/bin/android-su"), Policy.Owned, executable = true),
+        ) +
             if (fastLaneSource.isFile) listOf(Managed(fastLane, Policy.Owned) { fastLaneSource.readBytes() }) else emptyList()
 
     internal fun ensureChrootScript() = installChrootScript()
@@ -260,16 +263,19 @@ class Proot(
 
     internal fun ksuUnmountAll() {
         if (!KernelSu.available() || !rootfs.exists()) return
-        val rootPath = runCatching { rootfs.canonicalPath }.getOrDefault(rootfs.absolutePath)
-        val q = shellQuote(rootPath)
+        val rootCanonical = runCatching { rootfs.canonicalPath }.getOrDefault(rootfs.absolutePath)
+        val rootAbsolute = rootfs.absolutePath
+        val q1 = shellQuote(rootCanonical)
+        val q2 = shellQuote(rootAbsolute)
         val script =
-            "r=$q; " +
+            "r=$q1; r2=$q2; " +
                 "for p in /proc/[0-9]*; do " +
-                "[ \"\$(readlink \"\$p/root\" 2>/dev/null)\" = \"\$r\" ] && kill -9 \"\${p#/proc/}\" 2>/dev/null || true; " +
+                "pr=\$(readlink \"\$p/root\" 2>/dev/null); " +
+                "case \"\$pr\" in \"\$r\"|\"\$r2\") kill -9 \"\${p#/proc/}\" 2>/dev/null || true ;; esac; " +
                 "done; " +
                 "while read -r _d m _x; do " +
-                "case \"\$m\" in \"\$r\"/*) printf '%s\\n' \"\$m\" ;; esac; " +
-                "done < /proc/mounts | sort -r | " +
+                "case \"\$m\" in \"\$r\"/*|\"\$r2\"/*) printf '%s\\n' \"\$m\" ;; esac; " +
+                "done < /proc/mounts | sort -ru | " +
                 "while read -r m; do umount -l \"\$m\" 2>/dev/null || true; done"
         runCatching { KernelSu.exec(script, timeoutSeconds = 10, mountMaster = true) }
     }
@@ -277,8 +283,9 @@ class Proot(
     private fun command(
         script: String,
         keepChildren: Boolean,
+        useKsu: Boolean,
     ): List<String> {
-        if (ksuActive && chrootScript.isFile) return ksuCommand(script)
+        if (useKsu) return ksuCommand(script)
         return listOf(File(nativeDir, "libproot.so").path) +
             (if (keepChildren) emptyList() else listOf("--kill-on-exit")) +
             listOf("--link2symlink", "-0", "-r", rootfs.path) +
@@ -353,10 +360,11 @@ class Proot(
     fun process(
         script: String,
         keepChildren: Boolean = false,
+        forceProot: Boolean = false,
     ): ProcessBuilder {
         if (stopped) throw java.io.IOException("Linux is stopped")
-        val useKsu = ksuActive && chrootScript.isFile
-        return ProcessBuilder(command(script, keepChildren)).apply {
+        val useKsu = !forceProot && ksuActive && chrootScript.isFile
+        return ProcessBuilder(command(script, keepChildren, useKsu)).apply {
             environment().apply {
                 clear()
                 if (useKsu) {

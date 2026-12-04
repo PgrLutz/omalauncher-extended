@@ -87,9 +87,18 @@ class AudioBridge(
         while (true) {
             synchronized(runLock) { while (!running) runLock.wait() }
             val started = SystemClock.elapsedRealtime()
+            val cmd =
+                if (proot.ksuActive) {
+                    "mkdir -p /tmp/.pulse-rt && chmod 700 /tmp/.pulse-rt && " +
+                        "HOME=/tmp/.pulse-rt XDG_RUNTIME_DIR=/tmp/.pulse-rt " +
+                        "exec pulseaudio -n -F /tmp/pulse.pa --daemonize=no --use-pid-file=no --exit-idle-time=-1 --disable-shm=yes"
+                } else {
+                    "exec pulseaudio -n -F /tmp/pulse.pa --daemonize=no --use-pid-file=no --exit-idle-time=-1 --disable-shm=yes"
+                }
             val code =
                 runCatching {
-                    proot.run("exec pulseaudio -n -F /tmp/pulse.pa --daemonize=no --use-pid-file=no --exit-idle-time=-1 --disable-shm=yes") {
+                    proot.hostFile("/tmp/pulse.pa").writeText(config)
+                    proot.run(cmd) {
                         Log.i(TAG, "[pulseaudio] $it")
                     }
                 }.getOrElse { -1 }

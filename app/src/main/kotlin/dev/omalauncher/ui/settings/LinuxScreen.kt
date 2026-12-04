@@ -248,7 +248,7 @@ private fun KsuChrootRow(runtime: Runtime) {
     val proot = runtime.proot
     val on = proot.ksuChroot
     var granted by remember { mutableStateOf(false) }
-    LaunchedEffect(on) { granted = withContext(Dispatchers.IO) { KernelSu.available(force = true) } }
+    LaunchedEffect(on) { granted = withContext(Dispatchers.IO) { KernelSu.chrootCapable(force = true) } }
     val statusRes =
         when {
             on && granted -> R.string.linux_ksu_active

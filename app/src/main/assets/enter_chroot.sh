@@ -1,17 +1,16 @@
 #!/system/bin/sh
 # Linux KernelSU chroot entrypoint for Omalauncher.
 
-ROOTFS=$(realpath "$1" 2>/dev/null || printf '%s' "$1")
 RAW_ROOTFS=$1
-TMP_DIR=$(realpath "$2" 2>/dev/null || printf '%s' "$2")
-RUNTIME_DIR=$(realpath "$3" 2>/dev/null || printf '%s' "$3")
+ROOTFS=$1
+TMP_DIR=$2
+RUNTIME_DIR=$3
 APP_GID=$4
 STORAGE_DIR=$5
 CJK_FONT=$6
 DATA_BINDS=$7
 GUEST_SCRIPT=$8
 
-mkdir -p "$TMP_DIR" 2>/dev/null || true
 LOG_FILE="$TMP_DIR/chroot-err.log"
 
 log_err() {
@@ -60,18 +59,36 @@ copy_dev_node() {
 }
 
 setup_mounts() {
+  ROOTFS=$(realpath "$RAW_ROOTFS" 2>/dev/null || printf '%s' "$RAW_ROOTFS")
+  TMP_DIR=$(realpath "$TMP_DIR" 2>/dev/null || printf '%s' "$TMP_DIR")
+  RUNTIME_DIR=$(realpath "$RUNTIME_DIR" 2>/dev/null || printf '%s' "$RUNTIME_DIR")
+  mkdir -p "$TMP_DIR" 2>/dev/null || true
+  LOG_FILE="$TMP_DIR/chroot-err.log"
+
   LOCK_DIR="$TMP_DIR/.chroot-mount.lock"
   i=0
   while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+    lock_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+    if [ -n "$lock_pid" ] && ! kill -0 "$lock_pid" 2>/dev/null; then
+      rm -rf "$LOCK_DIR" 2>/dev/null || true
+      continue
+    fi
     i=$((i + 1))
     if [ "$i" -ge 100 ]; then
-      rmdir "$LOCK_DIR" 2>/dev/null || true
+      rm -rf "$LOCK_DIR" 2>/dev/null || true
       mkdir "$LOCK_DIR" 2>/dev/null || true
       break
     fi
     sleep 0.1 2>/dev/null || sleep 1
   done
-  trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
+  printf '%s\n' "$$" >"$LOCK_DIR/pid" 2>/dev/null || true
+  trap 'rm -rf "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
+
+  if [ -e "$ROOTFS/dev/.omalauncher-ready" ] && [ -e "$ROOTFS/proc/self" ]; then
+    rm -rf "$LOCK_DIR" 2>/dev/null || true
+    trap - EXIT INT TERM
+    return 0
+  fi
 
   : >"$LOG_FILE" 2>/dev/null || true
   chmod 666 "$LOG_FILE" 2>/dev/null || true
@@ -171,25 +188,30 @@ setup_mounts() {
     done
   fi
 
-  rmdir "$LOCK_DIR" 2>/dev/null || true
+  : >"$ROOTFS/dev/.omalauncher-ready" 2>/dev/null || true
+
+  rm -rf "$LOCK_DIR" 2>/dev/null || true
   trap - EXIT INT TERM
   return 0
 }
 
-if [ ! -e "$ROOTFS/proc/self" ] || ! is_mounted "$ROOTFS/run/user/0" || ! is_mounted "$ROOTFS/dev/pts"; then
+if [ ! -e "$ROOTFS/dev/.omalauncher-ready" ] || [ ! -e "$ROOTFS/proc/self" ]; then
   setup_mounts || exit 1
 fi
 
-CHROOT_BIN=$(command -v chroot 2>/dev/null || true)
-if [ -z "$CHROOT_BIN" ]; then
-  for c in /system/bin/chroot /sbin/chroot /debug_ramdisk/chroot; do
-    if [ -x "$c" ]; then
-      CHROOT_BIN=$c
-      break
-    fi
-  done
+CHROOT_BIN=/system/bin/chroot
+if [ ! -x "$CHROOT_BIN" ]; then
+  CHROOT_BIN=$(command -v chroot 2>/dev/null || true)
+  if [ -z "$CHROOT_BIN" ]; then
+    for c in /sbin/chroot /debug_ramdisk/chroot; do
+      if [ -x "$c" ]; then
+        CHROOT_BIN=$c
+        break
+      fi
+    done
+  fi
 fi
-if [ -z "$CHROOT_BIN" ]; then
+if [ -z "$CHROOT_BIN" ] || [ ! -x "$CHROOT_BIN" ]; then
   log_err "chroot binary not found in PATH=$PATH"
   exit 127
 fi
@@ -211,6 +233,10 @@ set -- \
   VISUAL="${OMALAUNCHER_EDITOR:-omarchy-edit}" \
   XDG_RUNTIME_DIR="/run/user/0" \
   DBUS_SESSION_BUS_ADDRESS="${OMALAUNCHER_DBUS:-unix:path=/run/user/0/bus}" \
+  PULSE_SERVER="unix:/run/user/0/pulse/native" \
+  GIT_CONFIG_COUNT="1" \
+  GIT_CONFIG_KEY_0="safe.directory" \
+  GIT_CONFIG_VALUE_0="*" \
   WAYLAND_DISPLAY="${OMALAUNCHER_WAYLAND:-wayland-0}" \
   XDG_SESSION_TYPE="wayland" \
   GDK_BACKEND="wayland" \

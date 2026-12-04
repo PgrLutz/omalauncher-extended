@@ -19,7 +19,8 @@ fun killTree(process: Process) {
             if (tree.isEmpty()) return@repeat
             for (pid in tree) runCatching { Os.kill(pid, OsConstants.SIGKILL) }
         }
-        runCatching { Os.kill(root, OsConstants.SIGKILL) }
+        val killed = runCatching { Os.kill(root, OsConstants.SIGKILL) }.isSuccess
+        if (!killed && process.isAlive) KernelSu.killTree(root)
     } else {
         // The proot died on its own (killed by Android, say) while its guest ran a command: that command's
         // processes went to init, out of the tree, and spin untraced until the phone restarts (#317).
