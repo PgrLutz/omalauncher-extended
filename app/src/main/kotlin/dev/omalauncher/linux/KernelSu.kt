@@ -1,7 +1,10 @@
 package dev.omalauncher.linux
 
+import android.os.Looper
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 data class RootResult(
     val exitCode: Int,
@@ -25,8 +28,8 @@ data class CellMetrics(
 )
 
 object KernelSu {
-    private const val CACHE_MS = 3_000L
-    private const val PROBE_MS = 10_000L
+    private const val CACHE_MS = 10_000L
+    private const val PROBE_MS = 60_000L
 
     private val suCandidates = listOf("/system/bin/su", "/debug_ramdisk/su", "/sbin/su")
 
@@ -40,14 +43,46 @@ object KernelSu {
 
     @Volatile private var cachedCell: Pair<Long, CellMetrics?>? = null
 
-    fun suBinary(): String = suCandidates.firstOrNull { File(it).canExecute() } ?: "su"
+    private val probing = AtomicBoolean(false)
+    private val refreshingTemps = AtomicBoolean(false)
+    private val refreshingWifi = AtomicBoolean(false)
+    private val refreshingCell = AtomicBoolean(false)
 
-    fun suCommand(script: String): List<String> = listOf(suBinary(), "--mount-master", "-c", script)
+    private fun isMainThread(): Boolean = runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(false)
+
+    fun suBinary(): String = suCandidates.firstOrNull { File(it).canExecute() } ?: "/system/bin/su"
+
+    fun suCommand(
+        script: String,
+        mountMaster: Boolean = false,
+    ): List<String> =
+        if (mountMaster) {
+            listOf(suBinary(), "--mount-master", "-c", script)
+        } else {
+            listOf(suBinary(), "-c", script)
+        }
 
     fun available(force: Boolean = false): Boolean {
         val now = System.currentTimeMillis()
         val cached = cachedAvailable
         if (!force && cached != null && now - probedAt < PROBE_MS) return cached
+        if (!force && isMainThread()) {
+            if (probing.compareAndSet(false, true)) {
+                thread(name = "ksu-probe", isDaemon = true) {
+                    try {
+                        probeNow()
+                    } finally {
+                        probing.set(false)
+                    }
+                }
+            }
+            return cached ?: false
+        }
+        return probeNow()
+    }
+
+    private fun probeNow(): Boolean {
+        val now = System.currentTimeMillis()
         val ok = runCatching { exec("id -u", timeoutSeconds = 3) }.getOrNull()?.let { it.ok && it.output.trim() == "0" } == true
         cachedAvailable = ok
         probedAt = now
@@ -57,9 +92,10 @@ object KernelSu {
     fun exec(
         script: String,
         timeoutSeconds: Long = 10,
+        mountMaster: Boolean = false,
     ): RootResult {
         val process =
-            ProcessBuilder(suCommand(script))
+            ProcessBuilder(suCommand(script, mountMaster = mountMaster))
                 .redirectErrorStream(true)
                 .start()
         val out = StringBuilder()
@@ -170,6 +206,23 @@ object KernelSu {
         if (!available()) return emptyMap()
         val now = System.currentTimeMillis()
         cachedTemps?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
+        if (isMainThread()) {
+            if (refreshingTemps.compareAndSet(false, true)) {
+                thread(name = "ksu-temps", isDaemon = true) {
+                    try {
+                        fetchThermalTemps()
+                    } finally {
+                        refreshingTemps.set(false)
+                    }
+                }
+            }
+            return cachedTemps?.second ?: emptyMap()
+        }
+        return fetchThermalTemps()
+    }
+
+    private fun fetchThermalTemps(): Map<String, Double> {
+        val now = System.currentTimeMillis()
         val res =
             runCatching {
                 exec(
@@ -179,8 +232,8 @@ object KernelSu {
                         "done",
                     timeoutSeconds = 4,
                 )
-            }.getOrNull() ?: return emptyMap()
-        if (!res.ok) return emptyMap()
+            }.getOrNull() ?: return cachedTemps?.second ?: emptyMap()
+        if (!res.ok) return cachedTemps?.second ?: emptyMap()
         val result = parseThermalOutput(res.output)
         cachedTemps = now to result
         return result
@@ -190,6 +243,23 @@ object KernelSu {
         if (!available()) return null
         val now = System.currentTimeMillis()
         cachedWifi?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
+        if (isMainThread()) {
+            if (refreshingWifi.compareAndSet(false, true)) {
+                thread(name = "ksu-wifi", isDaemon = true) {
+                    try {
+                        fetchWifiStatus()
+                    } finally {
+                        refreshingWifi.set(false)
+                    }
+                }
+            }
+            return cachedWifi?.second
+        }
+        return fetchWifiStatus()
+    }
+
+    private fun fetchWifiStatus(): WifiMetrics? {
+        val now = System.currentTimeMillis()
         val res = runCatching { exec("cmd wifi status 2>/dev/null || dumpsys wifi 2>/dev/null | head -n 120", timeoutSeconds = 4) }.getOrNull()
         val metrics = res?.takeIf { it.ok }?.let { parseWifiOutput(it.output) }
         cachedWifi = now to metrics
@@ -200,6 +270,23 @@ object KernelSu {
         if (!available()) return null
         val now = System.currentTimeMillis()
         cachedCell?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
+        if (isMainThread()) {
+            if (refreshingCell.compareAndSet(false, true)) {
+                thread(name = "ksu-cell", isDaemon = true) {
+                    try {
+                        fetchTelephonyMetrics()
+                    } finally {
+                        refreshingCell.set(false)
+                    }
+                }
+            }
+            return cachedCell?.second
+        }
+        return fetchTelephonyMetrics()
+    }
+
+    private fun fetchTelephonyMetrics(): CellMetrics? {
+        val now = System.currentTimeMillis()
         val res = runCatching { exec("dumpsys telephony.registry 2>/dev/null | grep -E 'mSignalStrength=|mServiceState=|mDataConnectionState=' | head -n 20", timeoutSeconds = 4) }.getOrNull()
         val metrics = res?.takeIf { it.ok }?.let { parseTelephonyOutput(it.output) }
         cachedCell = now to metrics

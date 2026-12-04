@@ -720,14 +720,28 @@ class Runtime(
         Log.i(TAG, "launch: $name")
         thread(name = "guest-launch", isDaemon = true) {
             var lines = 0
+            val tail = ArrayDeque<String>()
             val code =
                 runCatching {
                     proot.run("exec $command", keepChildren) {
                         lines++
+                        if (tail.size >= 40) tail.removeFirst()
+                        tail.addLast(it)
                         if (BuildConfig.DEBUG) Log.i(TAG, "[${command.take(24)}] $it")
                     }
-                }.getOrElse { -1 }
+                }.getOrElse {
+                    tail.addLast(it.toString())
+                    -1
+                }
             Log.i(TAG, "exited $code: $name, $lines lines of output")
+            if (code != 0) {
+                for (line in tail) Log.w(TAG, "[${command.take(24)}] $line")
+                runCatching {
+                    java.io.File(proot.tmpDir, "last-launch-err.log").writeText(
+                        "cmd: $command\nexit: $code\n" + tail.joinToString("\n") + "\n",
+                    )
+                }
+            }
             onExit()
         }
     }

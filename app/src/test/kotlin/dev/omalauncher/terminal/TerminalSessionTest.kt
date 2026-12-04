@@ -145,6 +145,10 @@ class TerminalSessionTest {
             "shell=\$(getent passwd \"\$(id -u)\" | cut -d: -f7); exec env COLORTERM=truecolor setsid -c bash -c 'btop'",
             TerminalSession.guestScript("btop"),
         )
+        assertEquals(
+            "shell=\$(getent passwd \"\$(id -u)\" | cut -d: -f7); exec env COLORTERM=truecolor bash -c 'agy'",
+            TerminalSession.guestScript("agy", useSetsid = false),
+        )
     }
 
     companion object {

@@ -149,14 +149,19 @@ class TerminalSession(
             onExit: (Int) -> Unit = {},
         ): TerminalSession {
             if (!TerminalLibrary.available) throw IOException("no built-in terminal in this build")
-            val (argv, env) = proot.ptyCommand(guestScript(command))
-            return TerminalSession(argv, env, proot.filesDir.path, cols, rows, cellWidth, cellHeight, false, onOutput, onExit)
+            val ksu = proot.ksuActive
+            val (argv, env) = proot.ptyCommand(guestScript(command, useSetsid = !ksu))
+            return TerminalSession(argv, env, proot.filesDir.path, cols, rows, cellWidth, cellHeight, ksu, onOutput, onExit)
         }
 
         /** foot also sets COLORTERM. */
-        fun guestScript(command: String?): String {
+        fun guestScript(
+            command: String?,
+            useSetsid: Boolean = true,
+        ): String {
             val program = command?.let { "bash -c ${shellQuote(it)}" } ?: "\"\${shell:-/bin/bash}\""
-            return "shell=\$(getent passwd \"\$(id -u)\" | cut -d: -f7); exec env COLORTERM=truecolor setsid -c $program"
+            val runner = if (useSetsid) "setsid -c $program" else program
+            return "shell=\$(getent passwd \"\$(id -u)\" | cut -d: -f7); exec env COLORTERM=truecolor $runner"
         }
     }
 }

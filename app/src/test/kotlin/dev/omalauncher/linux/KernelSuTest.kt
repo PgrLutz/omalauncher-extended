@@ -1,10 +1,22 @@
 package dev.omalauncher.linux
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KernelSuTest {
+    @Test
+    fun suBinaryIsAbsoluteAndMountMasterIsOptIn() {
+        assertTrue(KernelSu.suBinary().startsWith("/"))
+        val plain = KernelSu.suCommand("id -u")
+        assertFalse(plain.contains("--mount-master"))
+        assertEquals(listOf(KernelSu.suBinary(), "-c", "id -u"), plain)
+        val master = KernelSu.suCommand("sh enter_chroot.sh", mountMaster = true)
+        assertEquals(listOf(KernelSu.suBinary(), "--mount-master", "-c", "sh enter_chroot.sh"), master)
+    }
+
     @Test
     fun parsesThermalZones() {
         val sample =

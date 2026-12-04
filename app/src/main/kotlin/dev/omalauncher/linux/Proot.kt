@@ -6,7 +6,6 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.omalauncher.BuildConfig
 import dev.omalauncher.storage.LauncherData
 import dev.omalauncher.storage.PhoneStorage
 import dev.omalauncher.upgrade.Managed
@@ -53,16 +52,19 @@ class Proot(
 
     private val chrootScript = File(filesDir, "enter_chroot.sh")
 
-    var ksuChroot by mutableStateOf(prefs.getBoolean(KSU_CHROOT, BuildConfig.FLAVOR == "ksu"))
+    var ksuChroot by mutableStateOf(prefs.getBoolean(KSU_CHROOT, false))
         private set
 
-    val ksuActive: Boolean get() = ksuChroot && KernelSu.available()
+    val ksuActive: Boolean get() = ksuChroot && chrootScript.isFile && KernelSu.available()
 
     fun changeKsuChroot(on: Boolean) {
         ksuChroot = on
         prefs.edit().putBoolean(KSU_CHROOT, on).apply()
-        if (on && KernelSu.available(force = true)) {
-            thread(name = "ksu-grant", isDaemon = true) { KernelSu.grantAppPrivileges(context.packageName) }
+        if (on) {
+            thread(name = "ksu-grant", isDaemon = true) {
+                installChrootScript()
+                if (KernelSu.available(force = true)) KernelSu.grantAppPrivileges(context.packageName)
+            }
         }
     }
 
@@ -239,7 +241,7 @@ class Proot(
                 "OMALAUNCHER_GRAPHICS_ENV=${shellQuote(graphicsEnv.joinToString("\n"))}",
             ).joinToString(" ")
         val inner =
-            "$envPrefix sh ${shellQuote(chrootScript.absolutePath)} " +
+            "$envPrefix exec /system/bin/sh ${shellQuote(chrootScript.absolutePath)} " +
                 listOf(
                     rootPath,
                     tmpPath,
@@ -250,7 +252,7 @@ class Proot(
                     bindsArg,
                     script,
                 ).joinToString(" ", transform = ::shellQuote)
-        return KernelSu.suCommand(inner)
+        return KernelSu.suCommand(inner, mountMaster = true)
     }
 
     private fun command(
@@ -327,7 +329,7 @@ class Proot(
                     "done; " +
                     "awk -v r=$q 'index(\$2, r \"/\") == 1 { print \$2 }' /proc/mounts | sort -r | " +
                     "while read -r m; do umount -l \"\$m\" 2>/dev/null || true; done"
-            runCatching { KernelSu.exec(script, timeoutSeconds = 10) }
+            runCatching { KernelSu.exec(script, timeoutSeconds = 10, mountMaster = true) }
         }
     }
 
