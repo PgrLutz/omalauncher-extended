@@ -204,6 +204,8 @@ class Proot(
         listOf(Managed.asset(context, "bwrap-shim.sh", File(rootfs, "usr/local/bin/bwrap"), Policy.Owned, executable = true)) +
             if (fastLaneSource.isFile) listOf(Managed(fastLane, Policy.Owned) { fastLaneSource.readBytes() }) else emptyList()
 
+    internal fun ensureChrootScript() = installChrootScript()
+
     private fun installChrootScript() {
         runCatching {
             val bytes = context.assets.open("enter_chroot.sh").use { it.readBytes() }
@@ -221,7 +223,8 @@ class Proot(
         }
     }
 
-    private fun ksuCommand(script: String): List<String> {
+    internal fun ksuCommand(script: String): List<String> {
+        if (!chrootScript.isFile) installChrootScript()
         val rootPath = runCatching { rootfs.canonicalPath }.getOrDefault(rootfs.absolutePath)
         val tmpPath = runCatching { tmpDir.canonicalPath }.getOrDefault(tmpDir.absolutePath)
         val runPath = runCatching { runtimeDir.canonicalPath }.getOrDefault(runtimeDir.absolutePath)
@@ -241,7 +244,7 @@ class Proot(
                 "OMALAUNCHER_GRAPHICS_ENV=${shellQuote(graphicsEnv.joinToString("\n"))}",
             ).joinToString(" ")
         val inner =
-            "$envPrefix exec /system/bin/sh ${shellQuote(chrootScript.absolutePath)} " +
+            "export $envPrefix; exec /system/bin/sh ${shellQuote(chrootScript.absolutePath)} " +
                 listOf(
                     rootPath,
                     tmpPath,
@@ -253,6 +256,22 @@ class Proot(
                     script,
                 ).joinToString(" ", transform = ::shellQuote)
         return KernelSu.suCommand(inner, mountMaster = true)
+    }
+
+    internal fun ksuUnmountAll() {
+        if (!KernelSu.available() || !rootfs.exists()) return
+        val rootPath = runCatching { rootfs.canonicalPath }.getOrDefault(rootfs.absolutePath)
+        val q = shellQuote(rootPath)
+        val script =
+            "r=$q; " +
+                "for p in /proc/[0-9]*; do " +
+                "[ \"\$(readlink \"\$p/root\" 2>/dev/null)\" = \"\$r\" ] && kill -9 \"\${p#/proc/}\" 2>/dev/null || true; " +
+                "done; " +
+                "while read -r _d m _x; do " +
+                "case \"\$m\" in \"\$r\"/*) printf '%s\\n' \"\$m\" ;; esac; " +
+                "done < /proc/mounts | sort -r | " +
+                "while read -r m; do umount -l \"\$m\" 2>/dev/null || true; done"
+        runCatching { KernelSu.exec(script, timeoutSeconds = 10, mountMaster = true) }
     }
 
     private fun command(
@@ -320,17 +339,7 @@ class Proot(
             val exe = runCatching { android.system.Os.readlink(File(dir, "exe").path) }.getOrNull()
             if (argv0 == proot || exe == loader) runCatching { android.system.Os.kill(pid, android.system.OsConstants.SIGKILL) }
         }
-        if (ksuActive && rootfs.exists()) {
-            val rootPath = runCatching { rootfs.canonicalPath }.getOrDefault(rootfs.absolutePath)
-            val q = shellQuote(rootPath)
-            val script =
-                "for p in /proc/[0-9]*; do " +
-                    "[ \"\$(readlink \"\$p/root\" 2>/dev/null)\" = $q ] && kill -9 \"\${p#/proc/}\" 2>/dev/null || true; " +
-                    "done; " +
-                    "awk -v r=$q 'index(\$2, r \"/\") == 1 { print \$2 }' /proc/mounts | sort -r | " +
-                    "while read -r m; do umount -l \"\$m\" 2>/dev/null || true; done"
-            runCatching { KernelSu.exec(script, timeoutSeconds = 10, mountMaster = true) }
-        }
+        ksuUnmountAll()
     }
 
     /**
@@ -351,7 +360,9 @@ class Proot(
             environment().apply {
                 clear()
                 if (useKsu) {
-                    put("PATH", "/system/bin:/debug_ramdisk:/sbin")
+                    put("PATH", "/system/bin:/debug_ramdisk:/sbin:/data/adb/ksu/bin")
+                    put("ANDROID_ROOT", "/system")
+                    put("ANDROID_DATA", "/data")
                 } else {
                     put("PROOT_LOADER", File(nativeDir, "libproot-loader.so").path)
                     put("PROOT_TMP_DIR", tmpDir.path)

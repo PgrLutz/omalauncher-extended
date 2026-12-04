@@ -368,6 +368,7 @@ class Runtime(
         linuxJob =
             scope.launch {
                 before?.join()
+                withContext(Dispatchers.IO) { proot.ensureChrootScript() }
                 proot.stopped = false
                 withService { bootstrap.run() }
             }

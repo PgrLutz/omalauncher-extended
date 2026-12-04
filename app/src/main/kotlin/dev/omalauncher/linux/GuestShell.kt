@@ -98,6 +98,7 @@ class GuestShell(
     }
 
     private fun stop() {
+        runCatching { stdin?.close() }
         process?.let(::killTree)
         process = null
     }

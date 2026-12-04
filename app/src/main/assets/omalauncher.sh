@@ -70,7 +70,7 @@ usage: omalauncher location       {lat, lon, accuracy (metres), time}, approxima
        omalauncher unfreeze <pkg> re-enables an Android app via KernelSU root
        omalauncher toggle <wifi|bluetooth|data|airplane|saver|nfc> [on|off]
                                   toggles a phone radio or mode via KernelSU root
-       omalauncher root           {available, chroot} KernelSU root status
+       omalauncher root [diag]    {available, chroot} KernelSU root status (diag tests chroot)
        omalauncher version        {version, versionCode, commands}
 
 Words that start with - are kept for options; put -- before one meant as
@@ -123,7 +123,8 @@ while [ $# -gt 0 ]; do
 done
 set -- "$cmd" ${words[@]+"${words[@]}"}
 case $1 in
-  location | battery | version | folders | root) [ $# -eq 1 ] || usage ;;
+  location | battery | version | folders) [ $# -eq 1 ] || usage ;;
+  root) [ $# -le 2 ] || usage ;;
   install)
     [ $# -eq 2 ] || usage
     if [ ! -f "$2" ]; then

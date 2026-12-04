@@ -110,7 +110,7 @@ class OpenBridge(
                 case ${'$'}1 in -* | +*) exec micro "${'$'}@" ;; esac
                 file=${'$'}(realpath -m -- "${'$'}1") || exec micro "${'$'}@"
                 reply=${'$'}(mktemp -u ${Proot.GUEST_RUNTIME_DIR}/edit.XXXXXX)
-                mkfifo -m 600 "${'$'}reply" || exec micro "${'$'}@"
+                mkfifo -m 666 "${'$'}reply" || exec micro "${'$'}@"
                 trap 'rm -f "${'$'}reply"; exit 130' INT TERM HUP
                 if timeout 2 sh -c 'printf "%s\n" "${'$'}1" > $guestFifo' sh "$EDIT_PREFIX${'$'}reply ${'$'}file"; then
                     read -r answer < "${'$'}reply"

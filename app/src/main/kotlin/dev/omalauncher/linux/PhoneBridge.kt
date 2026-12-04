@@ -124,7 +124,7 @@ class PhoneBridge(
                     "freeze" -> withContext(Dispatchers.IO) { setFrozen(args.getOrNull(1), frozen = true) }
                     "unfreeze" -> withContext(Dispatchers.IO) { setFrozen(args.getOrNull(1), frozen = false) }
                     "toggle" -> withContext(Dispatchers.IO) { toggleSystem(args.getOrNull(1), args.getOrNull(2)) }
-                    "root" -> withContext(Dispatchers.IO) { rootStatus() }
+                    "root" -> withContext(Dispatchers.IO) { rootStatus(args.getOrNull(1)) }
                     else -> Answer.Usage("unknown command '${args[0]}'")
                 }
             } catch (e: Exception) {
@@ -290,15 +290,105 @@ class PhoneBridge(
         return Answer.Ok(after.without("supported", "granted"))
     }
 
-    private fun rootStatus(): Answer =
-        Answer.Ok(
+    private fun rootStatus(mode: String?): Answer {
+        val avail = KernelSu.available(force = true)
+        if (mode == null) {
+            return Answer.Ok(
+                Obj(
+                    mapOf(
+                        "available" to bool(avail),
+                        "chroot" to bool(proot.ksuActive),
+                    ),
+                ),
+            )
+        }
+        if (mode != "diag") return Answer.Usage("root: no argument, or 'diag'")
+        if (!avail) {
+            return Answer.Ok(
+                Obj(
+                    mapOf(
+                        "available" to bool(false),
+                        "chroot" to bool(false),
+                        "suBinary" to Str(KernelSu.suBinary()),
+                    ),
+                ),
+            )
+        }
+        proot.ensureChrootScript()
+        val suId = runCatching { KernelSu.exec("id", timeoutSeconds = 5) }.getOrNull()
+        val mm =
+            runCatching {
+                KernelSu.exec(
+                    "id; command -v chroot realpath mount grep sort; ls -ld /storage/emulated/0 /mnt/user/0/emulated/0 /data/media/0 2>&1",
+                    timeoutSeconds = 5,
+                    mountMaster = true,
+                )
+            }.getOrNull()
+        val chrootTest =
+            runCatching {
+                val cmd = proot.ksuCommand("id; uname -r; ls -ld /tmp /run/user/0 /dev/ptmx /dev/pts /sdcard 2>&1")
+                val proc =
+                    ProcessBuilder(cmd).apply {
+                        environment().apply {
+                            clear()
+                            put("PATH", "/system/bin:/debug_ramdisk:/sbin:/data/adb/ksu/bin")
+                            put("ANDROID_ROOT", "/system")
+                            put("ANDROID_DATA", "/data")
+                        }
+                        redirectErrorStream(true)
+                    }.start()
+                val out = StringBuilder()
+                val reader =
+                    Thread {
+                        runCatching {
+                            proc.inputStream.bufferedReader().use { r ->
+                                val buf = CharArray(2048)
+                                while (true) {
+                                    val n = r.read(buf)
+                                    if (n < 0) break
+                                    if (out.length < 32_000) out.append(buf, 0, n)
+                                }
+                            }
+                        }
+                    }.apply { start() }
+                val done = proc.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)
+                if (!done) {
+                    proc.destroyForcibly()
+                    reader.join(500)
+                    RootResult(124, out.toString().trim())
+                } else {
+                    reader.join(1000)
+                    RootResult(proc.exitValue(), out.toString().trim())
+                }
+            }.getOrElse { RootResult(-1, it.toString()) }
+        if (!proot.ksuActive) proot.ksuUnmountAll()
+        val chrootLog = runCatching { File(proot.tmpDir, "chroot-err.log").takeIf { it.isFile }?.readText()?.takeLast(4000) }.getOrNull().orEmpty()
+        val launchErr = runCatching { File(proot.tmpDir, "last-launch-err.log").takeIf { it.isFile }?.readText()?.takeLast(4000) }.getOrNull().orEmpty()
+        val logcat =
+            runCatching {
+                KernelSu.exec(
+                    "logcat -d -t 500 | grep -iE 'omalauncher|proot|chroot|wl\\.server|terminal|avc.*omalauncher' | tail -n 40",
+                    timeoutSeconds = 5,
+                ).output
+            }.getOrDefault("")
+        return Answer.Ok(
             Obj(
                 mapOf(
-                    "available" to bool(KernelSu.available(force = true)),
+                    "available" to bool(avail),
                     "chroot" to bool(proot.ksuActive),
+                    "suBinary" to Str(KernelSu.suBinary()),
+                    "suId" to Str(suId?.output.orEmpty()),
+                    "mountMasterExit" to Num((mm?.exitCode ?: -1).toDouble()),
+                    "mountMaster" to Str(mm?.output.orEmpty()),
+                    "chrootExit" to Num(chrootTest.exitCode.toDouble()),
+                    "chrootOut" to Str(chrootTest.output),
+                    "chrootLog" to Str(chrootLog),
+                    "lastLaunchErr" to Str(launchErr),
+                    "logcat" to Str(logcat),
                 ),
             ),
         )
+    }
 
     private fun installApk(path: String?): Answer {
         if (path.isNullOrBlank()) return Answer.Usage("install: an apk path")

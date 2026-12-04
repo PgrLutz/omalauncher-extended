@@ -17,6 +17,7 @@ class TerminalSession(
     leader: Boolean = true,
     @Volatile var onOutput: () -> Unit = {},
     private val onExit: (Int) -> Unit = {},
+    private val onEarlyError: ((Int, String) -> Unit)? = null,
 ) : AutoCloseable {
     @Volatile var onEvent: (VtEvent) -> Unit = {}
 
@@ -64,10 +65,13 @@ class TerminalSession(
     }
 
     private fun pump() {
+        val startedAt = System.nanoTime()
+        val captured = java.io.ByteArrayOutputStream()
         val buf = ByteArray(BUFFER)
         while (true) {
             val n = PtyNative.read(fd, wakeRead, buf)
             if (n <= 0) break
+            if (captured.size() < 4096) captured.write(buf, 0, minOf(n, 4096 - captured.size()))
             val left = vt.write(buf, n)
             if (left and Vt.REPLIES != 0) vt.replies()?.let(::send)
             if (left and Vt.EVENTS != 0) for (e in vt.events()) onEvent(e)
@@ -86,6 +90,9 @@ class TerminalSession(
         PtyNative.close(wakeRead)
         val code = PtyNative.waitFor(pid)
         exitCode = code
+        if (code != 0 && System.nanoTime() - startedAt < 5_000_000_000L) {
+            onEarlyError?.invoke(code, captured.toString("UTF-8"))
+        }
         onExit(code)
     }
 
@@ -151,7 +158,14 @@ class TerminalSession(
             if (!TerminalLibrary.available) throw IOException("no built-in terminal in this build")
             val ksu = proot.ksuActive
             val (argv, env) = proot.ptyCommand(guestScript(command, useSetsid = !ksu))
-            return TerminalSession(argv, env, proot.filesDir.path, cols, rows, cellWidth, cellHeight, ksu, onOutput, onExit)
+            val logError: (Int, String) -> Unit = { code, out ->
+                runCatching {
+                    java.io.File(proot.tmpDir, "last-launch-err.log").writeText(
+                        "cmd: terminal(${command ?: "shell"}) ksu=$ksu\nexit: $code\n$out\n",
+                    )
+                }
+            }
+            return TerminalSession(argv, env, proot.filesDir.path, cols, rows, cellWidth, cellHeight, ksu, onOutput, onExit, logError)
         }
 
         /** foot also sets COLORTERM. */
