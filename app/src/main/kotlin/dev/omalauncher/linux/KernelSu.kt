@@ -116,6 +116,12 @@ object KernelSu {
         return exec("pm uninstall ${shellQuote(packageName)}", timeoutSeconds = 30)
     }
 
+    fun expandStatusBar(quickSettings: Boolean): Boolean {
+        if (!available()) return false
+        val sub = if (quickSettings) "expand-settings" else "expand-notifications"
+        return exec("cmd statusbar $sub", timeoutSeconds = 3).ok
+    }
+
     fun thermalTemps(): Map<String, Double> {
         if (!available()) return emptyMap()
         val now = System.currentTimeMillis()

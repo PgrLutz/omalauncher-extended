@@ -28,8 +28,10 @@ import androidx.compose.ui.res.stringResource
 import dev.omalauncher.storage.LauncherData
 import dev.omalauncher.R
 import dev.omalauncher.Runtime
+import dev.omalauncher.linux.KernelSu
 import dev.omalauncher.theme.Style
 import dev.omalauncher.theme.StyleStore
+import kotlin.concurrent.thread
 import dev.omalauncher.widgets.WidgetEngine
 import dev.omalauncher.widgets.WidgetSpec
 import dev.omalauncher.widgets.editWidgetCommand
@@ -74,15 +76,41 @@ class Gestures(
 
     companion object {
         const val NONE = "none"
+        const val QUICK_SETTINGS = "quick-settings"
+        const val NOTIFICATIONS = "notifications"
         private const val OLD_SWIPE_UP = "gesture_swipe_up"
         private const val MOVED = "gestures_in_style"
+
+        fun isSystemShade(choice: String): Boolean = choice == QUICK_SETTINGS || choice == NOTIFICATIONS
     }
 }
 
-internal fun Runtime.panelOf(choice: String) = choice.takeIf { it != Gestures.NONE }?.takeIf { widgets.panelInstance(it) != null }
+internal fun Runtime.panelOf(choice: String) = choice.takeIf { it != Gestures.NONE && !Gestures.isSystemShade(it) }?.takeIf { widgets.panelInstance(it) != null }
+
+internal fun Runtime.expandShade(choice: String): Boolean {
+    if (!Gestures.isSystemShade(choice)) return false
+    val quick = choice == Gestures.QUICK_SETTINGS
+    val ctx = gestures.context
+    thread(name = "ksu-shade", isDaemon = true) {
+        if (!KernelSu.expandStatusBar(quick)) {
+            runCatching {
+                val service = ctx.getSystemService("statusbar") ?: return@runCatching
+                val cls = Class.forName("android.app.StatusBarManager")
+                val method = if (quick) "expandSettingsPanel" else "expandNotificationsPanel"
+                cls.getMethod(method).invoke(service)
+            }
+        }
+    }
+    return true
+}
 
 internal fun Runtime.gestureLabel(choice: String) =
-    if (choice == Gestures.NONE) gestures.context.getString(R.string.gestures_nothing) else widgets.panels().firstOrNull { it.file.name == choice }?.name ?: choice.removeSuffix(".owl")
+    when (choice) {
+        Gestures.NONE -> gestures.context.getString(R.string.gestures_nothing)
+        Gestures.QUICK_SETTINGS -> gestures.context.getString(R.string.gestures_quick_settings)
+        Gestures.NOTIFICATIONS -> gestures.context.getString(R.string.gestures_notifications)
+        else -> widgets.panels().firstOrNull { it.file.name == choice }?.name ?: choice.removeSuffix(".owl")
+    }
 
 internal fun Runtime.gestureProblems(): List<Pair<String, List<String>>> {
     val context = gestures.context
@@ -119,10 +147,12 @@ internal fun Modifier.drawerSwipe(
     )
 }
 
-private enum class HomeDrag { Undecided, Drawer, Pull, Ignored }
+private enum class HomeDrag { Undecided, Drawer, Pull, Shade, Ignored }
 
 private class DragTrack {
     var kind = HomeDrag.Undecided
+    var distance = 0f
+    var triggered = false
 }
 
 @Composable
@@ -135,7 +165,9 @@ internal fun Modifier.homeSwipe(
     val drawerShown by remember(state) { derivedStateOf { state.drawer.value > 0f } }
     // Box is inline in Compose: reading whether the drawer shows here would recompose all of home each time it opens or closes.
     val drags = gestures.swipeUp != Gestures.NONE || gestures.swipeDown != Gestures.NONE || drawerShown
-    val screenHeight = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val density = LocalDensity.current
+    val screenHeight = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val shadeThreshold = with(density) { 48.dp.toPx() }
     val drag = remember { DragTrack() }
     // Compose drops a drag under way when its handler is replaced.
     return draggable(
@@ -148,6 +180,7 @@ internal fun Modifier.homeSwipe(
                         when {
                             state.drawer.value > 0f -> HomeDrag.Drawer
                             dy < 0f && gestures.swipeUp != Gestures.NONE -> HomeDrag.Drawer
+                            dy > 0f && Gestures.isSystemShade(gestures.swipeDown) -> HomeDrag.Shade
                             dy > 0f -> runtime.panelOf(gestures.swipeDown)?.let { name -> state.pulled = name; HomeDrag.Pull } ?: HomeDrag.Ignored
                             else -> HomeDrag.Ignored
                         }
@@ -155,20 +188,32 @@ internal fun Modifier.homeSwipe(
                 when (drag.kind) {
                     HomeDrag.Drawer -> state.dragBy(-dy / screenHeight)
                     HomeDrag.Pull -> state.pullBy(dy / screenHeight)
+                    HomeDrag.Shade -> {
+                        drag.distance += dy
+                        if (!drag.triggered && drag.distance >= shadeThreshold) {
+                            drag.triggered = true
+                            runtime.expandShade(gestures.swipeDown)
+                        }
+                    }
                     else -> {}
                 }
             },
         onDragStarted = {
             drag.kind = HomeDrag.Undecided
+            drag.distance = 0f
+            drag.triggered = false
             state.startPull()
         },
         onDragStopped = { velocity ->
             when (drag.kind) {
                 HomeDrag.Drawer -> state.settle(velocity)
                 HomeDrag.Pull -> state.settlePull(velocity)
+                HomeDrag.Shade -> if (!drag.triggered && velocity > 400f) runtime.expandShade(gestures.swipeDown)
                 else -> {}
             }
             drag.kind = HomeDrag.Undecided
+            drag.distance = 0f
+            drag.triggered = false
         },
     )
 }
@@ -223,11 +268,16 @@ fun GesturesScreen(
     val gestures = runtime.gestures
     val panels = runtime.widgets.panels().map { it.file.name to if (it.program == null) stringResource(R.string.gestures_has_errors, it.name) else it.name }
     val nothing = Gestures.NONE to stringResource(R.string.gestures_nothing)
+    val systemShades =
+        listOf(
+            Gestures.QUICK_SETTINGS to stringResource(R.string.gestures_quick_settings),
+            Gestures.NOTIFICATIONS to stringResource(R.string.gestures_notifications),
+        )
     OverlayPanel(stringResource(R.string.gestures_title), onDismiss, contentWidth = ReadingWidth) {
         GestureRow(stringResource(R.string.gestures_swipe_up), panels + listOf(nothing), gestures.swipeUp) { gestures.swipeUp = it }
         EditPanel(runtime, gestures.swipeUp, onAgent)
         Spacer(Modifier.height(8.dp))
-        GestureRow(stringResource(R.string.gestures_swipe_down), listOf(nothing) + panels, gestures.swipeDown) { gestures.swipeDown = it }
+        GestureRow(stringResource(R.string.gestures_swipe_down), listOf(nothing) + systemShades + panels, gestures.swipeDown) { gestures.swipeDown = it }
         EditPanel(runtime, gestures.swipeDown, onAgent)
         BasicText(
             stringResource(R.string.gestures_hint),
