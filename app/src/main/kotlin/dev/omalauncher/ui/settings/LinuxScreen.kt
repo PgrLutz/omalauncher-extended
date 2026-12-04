@@ -258,7 +258,7 @@ private fun KsuChrootRow(runtime: Runtime) {
     val statusColor =
         when {
             on && granted -> Palette.green
-            on -> Palette.yellow
+            on -> Palette.accent
             else -> Palette.muted
         }
     Row(Modifier.card(), verticalAlignment = Alignment.CenterVertically) {
