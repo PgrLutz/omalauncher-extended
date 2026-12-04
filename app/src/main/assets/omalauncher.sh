@@ -64,6 +64,12 @@ usage: omalauncher location       {lat, lon, accuracy (metres), time}, approxima
        omalauncher install <apk>  installs an Android APK via KernelSU root
        omalauncher uninstall <pkg>
                                   uninstalls an Android package via KernelSU root
+       omalauncher forcestop <pkg>
+                                  force-stops an Android app via KernelSU root
+       omalauncher freeze <pkg>   disables (freezes) an Android app via KernelSU root
+       omalauncher unfreeze <pkg> re-enables an Android app via KernelSU root
+       omalauncher toggle <wifi|bluetooth|data|airplane|saver|nfc> [on|off]
+                                  toggles a phone radio or mode via KernelSU root
        omalauncher root           {available, chroot} KernelSU root status
        omalauncher version        {version, versionCode, commands}
 
@@ -126,7 +132,8 @@ case $1 in
     fi
     set -- install "$(absolute "$2")"
     ;;
-  uninstall) [ $# -eq 2 ] && [ -n "$2" ] || usage ;;
+  uninstall | forcestop | freeze | unfreeze) [ $# -eq 2 ] && [ -n "$2" ] || usage ;;
+  toggle) [ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$2" ] || usage ;;
   ls) [ $# -le 2 ] || usage ;;
   calendar) [ $# -le 2 ] || usage ;;
   airpods) [ $# -le 3 ] || usage ;;

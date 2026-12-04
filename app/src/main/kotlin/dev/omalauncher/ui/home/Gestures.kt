@@ -4,8 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.content.Context
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,6 +67,10 @@ class Gestures(
         get() = LauncherStyle.style[Style.SWIPE_DOWN]
         set(choice) = style.update { it.with(Style.SWIPE_DOWN, choice) }
 
+    var doubleTap: String
+        get() = LauncherStyle.style[Style.DOUBLE_TAP]
+        set(choice) = style.update { it.with(Style.DOUBLE_TAP, choice) }
+
     init {
         // Launchers before style.toml kept swipe up in preferences; moved over once, and left there for a downgrade.
         val prefs = LauncherData.prefs(context)
@@ -78,10 +84,13 @@ class Gestures(
         const val NONE = "none"
         const val QUICK_SETTINGS = "quick-settings"
         const val NOTIFICATIONS = "notifications"
+        const val SLEEP = "sleep"
+        const val SCREENSHOT = "screenshot"
+        const val POWER_MENU = "power-menu"
         private const val OLD_SWIPE_UP = "gesture_swipe_up"
         private const val MOVED = "gestures_in_style"
 
-        fun isSystemShade(choice: String): Boolean = choice == QUICK_SETTINGS || choice == NOTIFICATIONS
+        fun isSystemShade(choice: String): Boolean = choice == QUICK_SETTINGS || choice == NOTIFICATIONS || choice == SLEEP || choice == SCREENSHOT || choice == POWER_MENU
     }
 }
 
@@ -89,15 +98,22 @@ internal fun Runtime.panelOf(choice: String) = choice.takeIf { it != Gestures.NO
 
 internal fun Runtime.expandShade(choice: String): Boolean {
     if (!Gestures.isSystemShade(choice)) return false
-    val quick = choice == Gestures.QUICK_SETTINGS
     val ctx = gestures.context
-    thread(name = "ksu-shade", isDaemon = true) {
-        if (!KernelSu.expandStatusBar(quick)) {
-            runCatching {
-                val service = ctx.getSystemService("statusbar") ?: return@runCatching
-                val cls = Class.forName("android.app.StatusBarManager")
-                val method = if (quick) "expandSettingsPanel" else "expandNotificationsPanel"
-                cls.getMethod(method).invoke(service)
+    thread(name = "ksu-gesture", isDaemon = true) {
+        when (choice) {
+            Gestures.SLEEP -> KernelSu.sleepScreen()
+            Gestures.SCREENSHOT -> KernelSu.takeScreenshot()
+            Gestures.POWER_MENU -> KernelSu.openPowerMenu()
+            Gestures.QUICK_SETTINGS, Gestures.NOTIFICATIONS -> {
+                val quick = choice == Gestures.QUICK_SETTINGS
+                if (!KernelSu.expandStatusBar(quick)) {
+                    runCatching {
+                        val service = ctx.getSystemService("statusbar") ?: return@runCatching
+                        val cls = Class.forName("android.app.StatusBarManager")
+                        val method = if (quick) "expandSettingsPanel" else "expandNotificationsPanel"
+                        cls.getMethod(method).invoke(service)
+                    }
+                }
             }
         }
     }
@@ -109,6 +125,9 @@ internal fun Runtime.gestureLabel(choice: String) =
         Gestures.NONE -> gestures.context.getString(R.string.gestures_nothing)
         Gestures.QUICK_SETTINGS -> gestures.context.getString(R.string.gestures_quick_settings)
         Gestures.NOTIFICATIONS -> gestures.context.getString(R.string.gestures_notifications)
+        Gestures.SLEEP -> gestures.context.getString(R.string.gestures_sleep)
+        Gestures.SCREENSHOT -> gestures.context.getString(R.string.gestures_screenshot)
+        Gestures.POWER_MENU -> gestures.context.getString(R.string.gestures_power_menu)
         else -> widgets.panels().firstOrNull { it.file.name == choice }?.name ?: choice.removeSuffix(".owl")
     }
 
@@ -219,6 +238,18 @@ internal fun Modifier.homeSwipe(
 }
 
 @Composable
+internal fun Modifier.homeDoubleTap(
+    runtime: Runtime,
+    enabled: Boolean = true,
+): Modifier {
+    val choice = runtime.gestures.doubleTap
+    if (!enabled || !Gestures.isSystemShade(choice)) return this
+    return pointerInput(choice) {
+        detectTapGestures(onDoubleTap = { runtime.expandShade(choice) })
+    }
+}
+
+@Composable
 internal fun Modifier.pullSwipe(state: LauncherState): Modifier {
     val screenHeight = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
     val pushToClose =
@@ -272,6 +303,9 @@ fun GesturesScreen(
         listOf(
             Gestures.QUICK_SETTINGS to stringResource(R.string.gestures_quick_settings),
             Gestures.NOTIFICATIONS to stringResource(R.string.gestures_notifications),
+            Gestures.SLEEP to stringResource(R.string.gestures_sleep),
+            Gestures.SCREENSHOT to stringResource(R.string.gestures_screenshot),
+            Gestures.POWER_MENU to stringResource(R.string.gestures_power_menu),
         )
     OverlayPanel(stringResource(R.string.gestures_title), onDismiss, contentWidth = ReadingWidth) {
         GestureRow(stringResource(R.string.gestures_swipe_up), panels + listOf(nothing), gestures.swipeUp) { gestures.swipeUp = it }
@@ -279,6 +313,8 @@ fun GesturesScreen(
         Spacer(Modifier.height(8.dp))
         GestureRow(stringResource(R.string.gestures_swipe_down), listOf(nothing) + systemShades + panels, gestures.swipeDown) { gestures.swipeDown = it }
         EditPanel(runtime, gestures.swipeDown, onAgent)
+        Spacer(Modifier.height(8.dp))
+        GestureRow(stringResource(R.string.gestures_double_tap), listOf(nothing) + systemShades, gestures.doubleTap) { gestures.doubleTap = it }
         BasicText(
             stringResource(R.string.gestures_hint),
             Modifier.padding(top = 12.dp, start = 14.dp, end = 14.dp),

@@ -171,10 +171,14 @@
     <string name="gestures_title">gestures</string>
     <string name="gestures_swipe_up">swipe up</string>
     <string name="gestures_swipe_down">swipe down</string>
+    <string name="gestures_double_tap">double tap</string>
     <!-- What a swipe opens when it opens no panel. -->
     <string name="gestures_nothing">nothing</string>
     <string name="gestures_quick_settings">quick settings</string>
     <string name="gestures_notifications">notifications</string>
+    <string name="gestures_sleep">sleep screen</string>
+    <string name="gestures_screenshot">screenshot</string>
+    <string name="gestures_power_menu">power menu</string>
     <!-- %1$s is a panel's name. -->
     <string name="gestures_has_errors">%1$s (has errors)</string>
     <!-- %1$s is the file name of a panel that is gone. -->

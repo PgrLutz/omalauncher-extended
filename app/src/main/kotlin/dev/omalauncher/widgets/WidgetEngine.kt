@@ -1165,7 +1165,10 @@ class WidgetEngine(
             `omalauncher notify <title> [text]` puts a notification on the phone, to tell the user something they should
             know while away, such as a long task being done; `omalauncher share <file>...` opens Android's share sheet for files, to send them on
             with an app the user picks. With KernelSU root enabled, `omalauncher root` reports root/chroot status,
-            `omalauncher install <apk>` installs an Android APK and `omalauncher uninstall <pkg>` removes a package.
+            `omalauncher install <apk>` installs an Android APK, `omalauncher uninstall <pkg>` removes a package,
+            `omalauncher forcestop <pkg>` stops an app, `omalauncher freeze <pkg>` / `omalauncher unfreeze <pkg>`
+            disable or re-enable apps, and `omalauncher toggle <wifi|bluetooth|data|airplane|saver|nfc> [on|off]`
+            switches phone radios and modes directly.
             `omalauncher version` prints the launcher's version and the commands it has.
 
             ## Other devices

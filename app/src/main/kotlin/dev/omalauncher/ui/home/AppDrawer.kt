@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import dev.omalauncher.apps.AndroidApp
 import dev.omalauncher.apps.AndroidShortcut
 import dev.omalauncher.Runtime
+import dev.omalauncher.linux.KernelSu
 import dev.omalauncher.linux.LinuxApp
 import dev.omalauncher.widgets.WidgetSpec
 import dev.omalauncher.widgets.runtime.NotificationDots
@@ -139,6 +140,8 @@ internal class AppHandlers(
     val voice: (WidgetSpec) -> Unit,
     val share: (WidgetSpec) -> Unit,
     val removeOwl: (WidgetSpec) -> Unit,
+    val forceStop: (AndroidApp) -> Unit = {},
+    val freeze: (AndroidApp) -> Unit = {},
 )
 
 /** What `android.drawer` and `android.recent` call its kind. */
@@ -163,7 +166,17 @@ internal fun AppHit.actionWords(voice: Boolean = true): List<String> =
     when (this) {
         is AppHit.Linux -> listOf("pin")
         is AppHit.Owl -> listOfNotNull("pin", "edit", if (voice) "voice" else null, "share", "remove")
-        is AppHit.Android -> listOfNotNull("pin", "info", if (app.system) null else "uninstall")
+        is AppHit.Android -> {
+            val root = KernelSu.available()
+            val self = app.component.packageName == "dev.omalauncher"
+            listOfNotNull(
+                "pin",
+                "info",
+                if (root && !self) "forcestop" else null,
+                if (root && !self && !app.system) "freeze" else null,
+                if (app.system) null else "uninstall",
+            )
+        }
         is AppHit.Shortcut -> listOf("pin", "remove")
     }
 
@@ -176,6 +189,8 @@ internal fun AppHit.act(
     when (word) {
         "pin" -> handlers.pin(this)
         "info" -> (this as? AppHit.Android)?.let { handlers.info(it.app) }
+        "forcestop" -> (this as? AppHit.Android)?.let { handlers.forceStop(it.app) }
+        "freeze" -> (this as? AppHit.Android)?.let { handlers.freeze(it.app) }
         "uninstall" -> (this as? AppHit.Android)?.let { handlers.uninstall(it.app) }
         "remove" ->
             when (this) {

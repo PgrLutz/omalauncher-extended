@@ -1,6 +1,11 @@
 package dev.omalauncher.ui.home
 
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.compose.runtime.getValue
+import dev.omalauncher.linux.KernelSu
+import kotlin.concurrent.thread
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.activity.compose.BackHandler
@@ -192,6 +197,24 @@ private fun DesktopScreen(
                     state.sharing = spec
                 },
                 removeOwl = { spec -> runtime.widgets.removeWidget(spec) },
+                forceStop = { app ->
+                    val pkg = app.component.packageName
+                    val name = app.label
+                    thread(name = "ksu-forcestop", isDaemon = true) {
+                        val res = KernelSu.forceStop(pkg)
+                        val msg = if (res.ok) "Stopped $name" else "Stop failed: ${res.output}"
+                        Handler(Looper.getMainLooper()).post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                    }
+                },
+                freeze = { app ->
+                    val pkg = app.component.packageName
+                    val name = app.label
+                    thread(name = "ksu-freeze", isDaemon = true) {
+                        val res = KernelSu.freezeApp(pkg)
+                        val msg = if (res.ok) "Frozen $name (omalauncher unfreeze $pkg)" else "Freeze failed: ${res.output}"
+                        Handler(Looper.getMainLooper()).post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                    }
+                },
             )
         }
 

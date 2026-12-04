@@ -122,6 +122,50 @@ object KernelSu {
         return exec("cmd statusbar $sub", timeoutSeconds = 3).ok
     }
 
+    fun sleepScreen(): Boolean = available() && exec("input keyevent 223", timeoutSeconds = 3).ok
+
+    fun takeScreenshot(): Boolean = available() && exec("input keyevent 120", timeoutSeconds = 3).ok
+
+    fun openPowerMenu(): Boolean = available() && exec("input keyevent --longpress 26", timeoutSeconds = 3).ok
+
+    fun forceStop(packageName: String): RootResult {
+        if (!available()) return RootResult(1, "KernelSU root not granted")
+        if (!VALID_PKG.matches(packageName)) return RootResult(2, "invalid package name: $packageName")
+        return exec("am force-stop ${shellQuote(packageName)}", timeoutSeconds = 10)
+    }
+
+    fun freezeApp(packageName: String): RootResult {
+        if (!available()) return RootResult(1, "KernelSU root not granted")
+        if (!VALID_PKG.matches(packageName)) return RootResult(2, "invalid package name: $packageName")
+        return exec("pm disable-user --user 0 ${shellQuote(packageName)}", timeoutSeconds = 15)
+    }
+
+    fun unfreezeApp(packageName: String): RootResult {
+        if (!available()) return RootResult(1, "KernelSU root not granted")
+        if (!VALID_PKG.matches(packageName)) return RootResult(2, "invalid package name: $packageName")
+        return exec("pm enable ${shellQuote(packageName)}", timeoutSeconds = 15)
+    }
+
+    fun toggleRadio(
+        kind: String,
+        enable: Boolean,
+    ): RootResult {
+        if (!available()) return RootResult(1, "KernelSU root not granted")
+        val word = if (enable) "enable" else "disable"
+        val bit = if (enable) "1" else "0"
+        val cmd =
+            when (kind) {
+                "wifi" -> "svc wifi $word"
+                "bluetooth" -> "svc bluetooth $word"
+                "data" -> "svc data $word"
+                "nfc" -> "svc nfc $word"
+                "airplane" -> "cmd connectivity airplane-mode $word"
+                "saver" -> "settings put global low_power $bit"
+                else -> return RootResult(2, "unknown toggle: $kind")
+            }
+        return exec(cmd, timeoutSeconds = 5)
+    }
+
     fun thermalTemps(): Map<String, Double> {
         if (!available()) return emptyMap()
         val now = System.currentTimeMillis()

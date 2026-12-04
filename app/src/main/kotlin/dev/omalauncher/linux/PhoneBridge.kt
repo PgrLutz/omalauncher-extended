@@ -16,6 +16,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import dev.omalauncher.system.postLinuxNotification
 import dev.omalauncher.upgrade.Managed
@@ -119,6 +120,10 @@ class PhoneBridge(
                     "devices" -> link().devices(args.drop(1), deviceSync())
                     "install" -> withContext(Dispatchers.IO) { installApk(args.getOrNull(1)) }
                     "uninstall" -> withContext(Dispatchers.IO) { uninstallPkg(args.getOrNull(1)) }
+                    "forcestop" -> withContext(Dispatchers.IO) { forceStopPkg(args.getOrNull(1)) }
+                    "freeze" -> withContext(Dispatchers.IO) { setFrozen(args.getOrNull(1), frozen = true) }
+                    "unfreeze" -> withContext(Dispatchers.IO) { setFrozen(args.getOrNull(1), frozen = false) }
+                    "toggle" -> withContext(Dispatchers.IO) { toggleSystem(args.getOrNull(1), args.getOrNull(2)) }
                     "root" -> withContext(Dispatchers.IO) { rootStatus() }
                     else -> Answer.Usage("unknown command '${args[0]}'")
                 }
@@ -310,6 +315,54 @@ class PhoneBridge(
         return if (res.ok) Answer.Ok(Obj(mapOf("uninstalled" to Str(pkg), "output" to Str(res.output)))) else Answer.Error("uninstall failed: ${res.output}")
     }
 
+    private fun forceStopPkg(pkg: String?): Answer {
+        if (pkg.isNullOrBlank()) return Answer.Usage("forcestop: a package name")
+        if (!KernelSu.available()) return Answer.Denied("KernelSU root is not granted for this launcher")
+        val res = KernelSu.forceStop(pkg)
+        return if (res.ok) Answer.Ok(Obj(mapOf("stopped" to Str(pkg)))) else Answer.Error("forcestop failed: ${res.output}")
+    }
+
+    private fun setFrozen(
+        pkg: String?,
+        frozen: Boolean,
+    ): Answer {
+        val name = if (frozen) "freeze" else "unfreeze"
+        if (pkg.isNullOrBlank()) return Answer.Usage("$name: a package name")
+        if (!KernelSu.available()) return Answer.Denied("KernelSU root is not granted for this launcher")
+        val res = if (frozen) KernelSu.freezeApp(pkg) else KernelSu.unfreezeApp(pkg)
+        return if (res.ok) Answer.Ok(Obj(mapOf("package" to Str(pkg), "frozen" to bool(frozen)))) else Answer.Error("$name failed: ${res.output}")
+    }
+
+    private fun toggleSystem(
+        kind: String?,
+        stateArg: String?,
+    ): Answer {
+        if (kind == null || kind !in TOGGLES) return Answer.Usage("toggle: one of ${TOGGLES.joinToString(", ")} [on|off]")
+        if (!KernelSu.available()) return Answer.Denied("KernelSU root is not granted for this launcher")
+        val enable =
+            when (stateArg?.lowercase()) {
+                null, "" -> !currentToggleState(kind)
+                "on", "true", "1" -> true
+                "off", "false", "0" -> false
+                else -> return Answer.Usage("toggle $kind: on or off")
+            }
+        val res = KernelSu.toggleRadio(kind, enable)
+        return if (res.ok) Answer.Ok(Obj(mapOf("kind" to Str(kind), "on" to bool(enable)))) else Answer.Error("toggle $kind failed: ${res.output}")
+    }
+
+    private fun currentToggleState(kind: String): Boolean {
+        val resolver = context.contentResolver
+        return when (kind) {
+            "wifi" -> runCatching { Settings.Global.getInt(resolver, Settings.Global.WIFI_ON) }.getOrDefault(0).let { it == 1 || it == 2 }
+            "bluetooth" -> runCatching { Settings.Global.getInt(resolver, Settings.Global.BLUETOOTH_ON) }.getOrDefault(0) == 1
+            "data" -> runCatching { Settings.Global.getInt(resolver, "mobile_data") }.getOrDefault(0) == 1
+            "airplane" -> runCatching { Settings.Global.getInt(resolver, Settings.Global.AIRPLANE_MODE_ON) }.getOrDefault(0) == 1
+            "saver" -> context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+            "nfc" -> runCatching { KernelSu.exec("dumpsys nfc 2>/dev/null | grep -q 'mState=on'", timeoutSeconds = 3).ok }.getOrDefault(false)
+            else -> false
+        }
+    }
+
     internal sealed class Answer(
         val text: String,
     ) {
@@ -337,7 +390,8 @@ class PhoneBridge(
         const val COMMAND = "omalauncher"
         const val OLD_COMMAND = "phone"
         const val SCRIPT = "$COMMAND.sh"
-        val COMMANDS = listOf("location", "calendar", "airpods", "battery", "notify", "share", "folders", "ls", "get", "put", "pick", "devices", "install", "uninstall", "root", "version")
+        val COMMANDS = listOf("location", "calendar", "airpods", "battery", "notify", "share", "folders", "ls", "get", "put", "pick", "devices", "install", "uninstall", "forcestop", "freeze", "unfreeze", "toggle", "root", "version")
+        val TOGGLES = listOf("wifi", "bluetooth", "data", "airplane", "saver", "nfc")
         const val NO_NOTIFICATIONS = "the launcher may not post notifications; turn them on in its settings (permissions), or the \"agents and scripts\" ones in Android's"
         const val NOT_ALLOWED = "the launcher isn't allowed the %s; a widget that shows it asks, or Android's settings for the app"
         const val LOCATION_MS = 10_000L
