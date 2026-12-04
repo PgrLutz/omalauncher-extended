@@ -113,9 +113,16 @@ setup_mounts() {
       ln -sfn /proc/self/fd/0 "$ROOTFS/dev/stdin" 2>/dev/null || true
       ln -sfn /proc/self/fd/1 "$ROOTFS/dev/stdout" 2>/dev/null || true
       ln -sfn /proc/self/fd/2 "$ROOTFS/dev/stderr" 2>/dev/null || true
-      for n in null zero full random urandom tty ptmx ashmem kgsl-3d0 ion tun dri dma_heap; do
+      for n in null zero full random urandom tty ptmx ashmem kgsl-3d0 ion tun dri dma_heap kvm vhost-vsock fuse loop-control; do
         copy_dev_node "$n"
       done
+      mkdir -p "$ROOTFS/dev/net" 2>/dev/null || true
+      [ -e "$ROOTFS/dev/tun" ] && ln -sfn ../tun "$ROOTFS/dev/net/tun" 2>/dev/null || true
+      for lp in /dev/block/loop[0-9]*; do
+        [ -b "$lp" ] && [ ! -e "$ROOTFS/dev/${lp#/dev/block/}" ] && cp -a "$lp" "$ROOTFS/dev/${lp#/dev/block/}" 2>/dev/null || true
+      done
+      mkdir -p /dev/bus "$ROOTFS/dev/bus" 2>/dev/null || true
+      is_mounted "$ROOTFS/dev/bus" || mount -o bind /dev/bus "$ROOTFS/dev/bus" 2>>"$LOG_FILE" || true
       [ -c "$ROOTFS/dev/null" ] || mknod -m 666 "$ROOTFS/dev/null" c 1 3 2>>"$LOG_FILE" || true
       [ -c "$ROOTFS/dev/zero" ] || mknod -m 666 "$ROOTFS/dev/zero" c 1 5 2>>"$LOG_FILE" || true
       [ -c "$ROOTFS/dev/full" ] || mknod -m 666 "$ROOTFS/dev/full" c 1 7 2>>"$LOG_FILE" || true
