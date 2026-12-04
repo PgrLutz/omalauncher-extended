@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.omalauncher.Runtime
 import dev.omalauncher.R
+import dev.omalauncher.linux.KernelSu
 import dev.omalauncher.linux.AGENTS
 import dev.omalauncher.linux.JobState
 import dev.omalauncher.linux.LinuxState
@@ -136,6 +137,8 @@ private fun Installed(runtime: Runtime) {
         GpuRow(runtime)
     }
     Spacer(Modifier.height(8.dp))
+    KsuChrootRow(runtime)
+    Spacer(Modifier.height(8.dp))
     CpuPinningRow(runtime)
     Spacer(Modifier.height(16.dp))
     val ask = remember { FocusRequester() }
@@ -237,6 +240,38 @@ private fun GpuRow(runtime: Runtime) {
             }
         }
         JobLog(state)
+    }
+}
+
+@Composable
+private fun KsuChrootRow(runtime: Runtime) {
+    val proot = runtime.proot
+    val on = proot.ksuChroot
+    var granted by remember { mutableStateOf(false) }
+    LaunchedEffect(on) { granted = withContext(Dispatchers.IO) { KernelSu.available(force = true) } }
+    val statusRes =
+        when {
+            on && granted -> R.string.linux_ksu_active
+            on -> R.string.linux_ksu_waiting
+            else -> R.string.linux_ksu_off
+        }
+    val statusColor =
+        when {
+            on && granted -> Palette.green
+            on -> Palette.yellow
+            else -> Palette.muted
+        }
+    Row(Modifier.card(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            BasicText(stringResource(R.string.linux_ksu_title), style = Mono.copy(fontSize = TextSize.Item))
+            BasicText(stringResource(statusRes), style = Mono.copy(color = statusColor, fontSize = TextSize.Small))
+        }
+        val passed = Modifier.takesPassedKeys().passesKeys()
+        if (on) {
+            BracketAction(stringResource(R.string.linux_gpu_turn_off), Palette.red, passed) { proot.changeKsuChroot(false) }
+        } else {
+            BracketAction(stringResource(R.string.linux_gpu_turn_on), Palette.accent, passed) { proot.changeKsuChroot(true) }
+        }
     }
 }
 

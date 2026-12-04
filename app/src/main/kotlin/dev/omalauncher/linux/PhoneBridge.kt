@@ -117,6 +117,9 @@ class PhoneBridge(
                     "pick" -> pick(args.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: Proot.GUEST_DOWNLOADS)
                     "link" -> link().handle(args.drop(1), deviceSync())
                     "devices" -> link().devices(args.drop(1), deviceSync())
+                    "install" -> withContext(Dispatchers.IO) { installApk(args.getOrNull(1)) }
+                    "uninstall" -> withContext(Dispatchers.IO) { uninstallPkg(args.getOrNull(1)) }
+                    "root" -> withContext(Dispatchers.IO) { rootStatus() }
                     else -> Answer.Usage("unknown command '${args[0]}'")
                 }
             } catch (e: Exception) {
@@ -282,6 +285,31 @@ class PhoneBridge(
         return Answer.Ok(after.without("supported", "granted"))
     }
 
+    private fun rootStatus(): Answer =
+        Answer.Ok(
+            Obj(
+                mapOf(
+                    "available" to bool(KernelSu.available(force = true)),
+                    "chroot" to bool(proot.ksuActive),
+                ),
+            ),
+        )
+
+    private fun installApk(path: String?): Answer {
+        if (path.isNullOrBlank()) return Answer.Usage("install: an apk path")
+        if (!KernelSu.available()) return Answer.Denied("KernelSU root is not granted for this launcher")
+        val file = proot.guestFile(path)?.takeIf { it.isFile } ?: File(path).takeIf { it.isFile } ?: return Answer.Error("install: no file $path")
+        val res = KernelSu.pmInstall(file)
+        return if (res.ok) Answer.Ok(Obj(mapOf("installed" to Str(file.name), "output" to Str(res.output)))) else Answer.Error("install failed: ${res.output}")
+    }
+
+    private fun uninstallPkg(pkg: String?): Answer {
+        if (pkg.isNullOrBlank()) return Answer.Usage("uninstall: a package name")
+        if (!KernelSu.available()) return Answer.Denied("KernelSU root is not granted for this launcher")
+        val res = KernelSu.pmUninstall(pkg)
+        return if (res.ok) Answer.Ok(Obj(mapOf("uninstalled" to Str(pkg), "output" to Str(res.output)))) else Answer.Error("uninstall failed: ${res.output}")
+    }
+
     internal sealed class Answer(
         val text: String,
     ) {
@@ -309,7 +337,7 @@ class PhoneBridge(
         const val COMMAND = "omalauncher"
         const val OLD_COMMAND = "phone"
         const val SCRIPT = "$COMMAND.sh"
-        val COMMANDS = listOf("location", "calendar", "airpods", "battery", "notify", "share", "folders", "ls", "get", "put", "pick", "devices", "version")
+        val COMMANDS = listOf("location", "calendar", "airpods", "battery", "notify", "share", "folders", "ls", "get", "put", "pick", "devices", "install", "uninstall", "root", "version")
         const val NO_NOTIFICATIONS = "the launcher may not post notifications; turn them on in its settings (permissions), or the \"agents and scripts\" ones in Android's"
         const val NOT_ALLOWED = "the launcher isn't allowed the %s; a widget that shows it asks, or Android's settings for the app"
         const val LOCATION_MS = 10_000L

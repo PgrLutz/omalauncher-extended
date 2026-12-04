@@ -1,0 +1,211 @@
+package dev.omalauncher.linux
+
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+data class RootResult(
+    val exitCode: Int,
+    val output: String,
+) {
+    val ok: Boolean get() = exitCode == 0
+}
+
+data class WifiMetrics(
+    val rssi: Int?,
+    val linkSpeedMbps: Int?,
+    val frequencyMhz: Int?,
+    val ssid: String?,
+)
+
+data class CellMetrics(
+    val dbm: Int?,
+    val rsrq: Int?,
+    val sinr: Int?,
+    val type: String?,
+)
+
+object KernelSu {
+    private const val CACHE_MS = 3_000L
+    private const val PROBE_MS = 10_000L
+
+    private val suCandidates = listOf("/system/bin/su", "/debug_ramdisk/su", "/sbin/su")
+
+    @Volatile private var cachedAvailable: Boolean? = null
+
+    @Volatile private var probedAt = 0L
+
+    @Volatile private var cachedTemps: Pair<Long, Map<String, Double>>? = null
+
+    @Volatile private var cachedWifi: Pair<Long, WifiMetrics?>? = null
+
+    @Volatile private var cachedCell: Pair<Long, CellMetrics?>? = null
+
+    fun suBinary(): String = suCandidates.firstOrNull { File(it).canExecute() } ?: "su"
+
+    fun suCommand(script: String): List<String> = listOf(suBinary(), "--mount-master", "-c", script)
+
+    fun available(force: Boolean = false): Boolean {
+        val now = System.currentTimeMillis()
+        val cached = cachedAvailable
+        if (!force && cached != null && now - probedAt < PROBE_MS) return cached
+        val ok = runCatching { exec("id -u", timeoutSeconds = 3) }.getOrNull()?.let { it.ok && it.output.trim() == "0" } == true
+        cachedAvailable = ok
+        probedAt = now
+        return ok
+    }
+
+    fun exec(
+        script: String,
+        timeoutSeconds: Long = 10,
+    ): RootResult {
+        val process =
+            ProcessBuilder(suCommand(script))
+                .redirectErrorStream(true)
+                .start()
+        val out = StringBuilder()
+        val reader =
+            Thread {
+                runCatching {
+                    process.inputStream.bufferedReader().use { r ->
+                        val buf = CharArray(4096)
+                        while (true) {
+                            val n = r.read(buf)
+                            if (n < 0) break
+                            if (out.length < 256_000) out.append(buf, 0, n)
+                        }
+                    }
+                }
+            }.apply { start() }
+        val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            reader.join(500)
+            return RootResult(124, out.toString().trim())
+        }
+        reader.join(1_000)
+        return RootResult(process.exitValue(), out.toString().trim())
+    }
+
+    fun grantAppPrivileges(packageName: String): Boolean {
+        if (!available() || !VALID_PKG.matches(packageName)) return false
+        val pkg = shellQuote(packageName)
+        val script =
+            listOf(
+                "appops set $pkg MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true",
+                "appops set $pkg REQUEST_INSTALL_PACKAGES allow 2>/dev/null || true",
+                "pm grant $pkg android.permission.READ_PHONE_STATE 2>/dev/null || true",
+                "pm grant $pkg android.permission.ACCESS_FINE_LOCATION 2>/dev/null || true",
+                "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION 2>/dev/null || true",
+            ).joinToString("; ")
+        return exec(script, timeoutSeconds = 10).ok
+    }
+
+    fun pmInstall(hostApk: File): RootResult {
+        if (!available()) return RootResult(1, "KernelSU root not granted")
+        if (!hostApk.isFile) return RootResult(1, "APK not found: ${hostApk.path}")
+        val tmp = "/data/local/tmp/omalauncher-install-${System.nanoTime()}.apk"
+        val src = shellQuote(hostApk.absolutePath)
+        val dst = shellQuote(tmp)
+        val script = "cp $src $dst && chmod 644 $dst && pm install -r -g $dst; rc=$?; rm -f $dst; exit \$rc"
+        return exec(script, timeoutSeconds = 120)
+    }
+
+    fun pmUninstall(packageName: String): RootResult {
+        if (!available()) return RootResult(1, "KernelSU root not granted")
+        if (!VALID_PKG.matches(packageName)) return RootResult(2, "invalid package name: $packageName")
+        return exec("pm uninstall ${shellQuote(packageName)}", timeoutSeconds = 30)
+    }
+
+    fun thermalTemps(): Map<String, Double> {
+        if (!available()) return emptyMap()
+        val now = System.currentTimeMillis()
+        cachedTemps?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
+        val res =
+            runCatching {
+                exec(
+                    "for z in /sys/class/thermal/thermal_zone*; do " +
+                        "[ -r \"\$z/type\" ] && [ -r \"\$z/temp\" ] && " +
+                        "printf '%s=%s\\n' \"\$(cat \"\$z/type\")\" \"\$(cat \"\$z/temp\")\"; " +
+                        "done",
+                    timeoutSeconds = 4,
+                )
+            }.getOrNull() ?: return emptyMap()
+        if (!res.ok) return emptyMap()
+        val result = parseThermalOutput(res.output)
+        cachedTemps = now to result
+        return result
+    }
+
+    fun wifiStatus(): WifiMetrics? {
+        if (!available()) return null
+        val now = System.currentTimeMillis()
+        cachedWifi?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
+        val res = runCatching { exec("cmd wifi status 2>/dev/null || dumpsys wifi 2>/dev/null | head -n 120", timeoutSeconds = 4) }.getOrNull()
+        val metrics = res?.takeIf { it.ok }?.let { parseWifiOutput(it.output) }
+        cachedWifi = now to metrics
+        return metrics
+    }
+
+    fun telephonyMetrics(): CellMetrics? {
+        if (!available()) return null
+        val now = System.currentTimeMillis()
+        cachedCell?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
+        val res = runCatching { exec("dumpsys telephony.registry 2>/dev/null | grep -E 'mSignalStrength=|mServiceState=|mDataConnectionState=' | head -n 20", timeoutSeconds = 4) }.getOrNull()
+        val metrics = res?.takeIf { it.ok }?.let { parseTelephonyOutput(it.output) }
+        cachedCell = now to metrics
+        return metrics
+    }
+
+    internal fun parseThermalOutput(text: String): Map<String, Double> {
+        val raw = LinkedHashMap<String, Double>()
+        for (line in text.lineSequence()) {
+            val idx = line.indexOf('=')
+            if (idx <= 0) continue
+            val name = line.substring(0, idx).trim().lowercase()
+            val v = line.substring(idx + 1).trim().toDoubleOrNull() ?: continue
+            val c = if (kotlin.math.abs(v) > 200.0) v / 1000.0 else v
+            if (c in -20.0..130.0) raw[name] = Math.round(c * 10.0) / 10.0
+        }
+        val cpu = raw.entries.filter { (k, _) -> k.contains("cpu") || k.startsWith("big") || k.startsWith("mid") || k.startsWith("little") || k.contains("tsens") }.maxOfOrNull { it.value }
+        val gpu = raw.entries.filter { (k, _) -> k.contains("gpu") || k.contains("g3d") || k.contains("mali") || k.contains("adreno") }.maxOfOrNull { it.value }
+        val soc = raw.entries.filter { (k, _) -> k.contains("soc") || k.contains("ap") || k.contains("tpu") }.maxOfOrNull { it.value }
+        val skin = raw.entries.filter { (k, _) -> k.contains("skin") || k.contains("quiet") || k.contains("virtual-skin") }.maxOfOrNull { it.value }
+        val bat = raw.entries.filter { (k, _) -> k.contains("battery") || k == "bms" }.maxOfOrNull { it.value }
+        val out = LinkedHashMap<String, Double>()
+        cpu?.let { out["cpu"] = it }
+        gpu?.let { out["gpu"] = it }
+        soc?.let { out["soc"] = it }
+        skin?.let { out["skin"] = it }
+        bat?.let { out["battery"] = it }
+        return out
+    }
+
+    internal fun parseWifiOutput(text: String): WifiMetrics? {
+        val rssi = Regex("""RSSI:\s*(-?\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -127..-1 }
+        val speed = Regex("""Link speed:\s*(\d+)\s*Mbps""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+        val freq = Regex("""Frequency:\s*(\d+)\s*MHz""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+        val ssid =
+            Regex("""SSID:\s*"([^"]+)"""").find(text)?.groupValues?.get(1)
+                ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+        if (rssi == null && speed == null && freq == null && ssid == null) return null
+        return WifiMetrics(rssi, speed, freq, ssid)
+    }
+
+    internal fun parseTelephonyOutput(text: String): CellMetrics? {
+        val nrRsrp = Regex("""ssRsrp\s*=\s*(-\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -150..-30 }
+        val nrRsrq = Regex("""ssRsrq\s*=\s*(-\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -40..0 }
+        val nrSinr = Regex("""ssSinr\s*=\s*(-?\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -30..50 }
+        if (nrRsrp != null) return CellMetrics(nrRsrp, nrRsrq, nrSinr, "5G")
+
+        val lteRsrp = Regex("""rsrp\s*=\s*(-\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -150..-30 }
+        val lteRsrq = Regex("""rsrq\s*=\s*(-\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -40..0 }
+        val lteSnr = Regex("""rssnr\s*=\s*(-?\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -30..50 }
+        if (lteRsrp != null) return CellMetrics(lteRsrp, lteRsrq, lteSnr, "LTE")
+
+        val rssi = Regex("""rssi\s*=\s*(-\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -140..-30 }
+        if (rssi != null) return CellMetrics(rssi, null, null, null)
+        return null
+    }
+
+    private val VALID_PKG = Regex("""^[a-zA-Z0-9._]+$""")
+}

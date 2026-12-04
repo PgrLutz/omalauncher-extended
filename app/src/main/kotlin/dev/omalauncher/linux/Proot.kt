@@ -1,10 +1,12 @@
 package dev.omalauncher.linux
 
 import android.content.Context
+import android.os.Process
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.omalauncher.BuildConfig
 import dev.omalauncher.storage.LauncherData
 import dev.omalauncher.storage.PhoneStorage
 import dev.omalauncher.upgrade.Managed
@@ -47,6 +49,21 @@ class Proot(
     fun changeCpuPinning(on: Boolean) {
         cpuPinning = on
         prefs.edit().putBoolean(CPU_PINNING, on).apply()
+    }
+
+    private val chrootScript = File(filesDir, "enter_chroot.sh")
+
+    var ksuChroot by mutableStateOf(prefs.getBoolean(KSU_CHROOT, BuildConfig.FLAVOR == "ksu"))
+        private set
+
+    val ksuActive: Boolean get() = ksuChroot && KernelSu.available()
+
+    fun changeKsuChroot(on: Boolean) {
+        ksuChroot = on
+        prefs.edit().putBoolean(KSU_CHROOT, on).apply()
+        if (on && KernelSu.available(force = true)) {
+            thread(name = "ksu-grant", isDaemon = true) { KernelSu.grantAppPrivileges(context.packageName) }
+        }
     }
 
     @Volatile var stopped = false
@@ -117,9 +134,17 @@ class Proot(
 
     /** Call once, before any guest runs. */
     fun prepare() {
-        discardTmp()
-        LauncherData.deleteTree(runtimeDir)
-        runtimeDir.mkdirs()
+        installChrootScript()
+        val useKsu = ksuChroot && KernelSu.available(force = true)
+        if (useKsu) {
+            thread(name = "ksu-grant", isDaemon = true) { KernelSu.grantAppPrivileges(context.packageName) }
+            clearContents(tmpDir)
+            clearContents(runtimeDir)
+        } else {
+            discardTmp()
+            LauncherData.deleteTree(runtimeDir)
+            runtimeDir.mkdirs()
+        }
         // proot skips a bind whose host directory is missing, and the guest would then write into the rootfs.
         // The empty mount points make the bound directories show up in listings of their parents.
         for ((guest, host) in dataBinds) {
@@ -177,10 +202,62 @@ class Proot(
         listOf(Managed.asset(context, "bwrap-shim.sh", File(rootfs, "usr/local/bin/bwrap"), Policy.Owned, executable = true)) +
             if (fastLaneSource.isFile) listOf(Managed(fastLane, Policy.Owned) { fastLaneSource.readBytes() }) else emptyList()
 
+    private fun installChrootScript() {
+        runCatching {
+            val bytes = context.assets.open("enter_chroot.sh").use { it.readBytes() }
+            if (!chrootScript.isFile || !chrootScript.readBytes().contentEquals(bytes)) {
+                chrootScript.writeBytes(bytes)
+            }
+            chrootScript.setExecutable(true, false)
+        }.onFailure { Log.w("proot", "enter_chroot.sh", it) }
+    }
+
+    private fun clearContents(dir: File) {
+        dir.mkdirs()
+        dir.listFiles()?.forEach { child ->
+            runCatching { LauncherData.deleteTree(child) }
+        }
+    }
+
+    private fun ksuCommand(script: String): List<String> {
+        val rootPath = runCatching { rootfs.canonicalPath }.getOrDefault(rootfs.absolutePath)
+        val tmpPath = runCatching { tmpDir.canonicalPath }.getOrDefault(tmpDir.absolutePath)
+        val runPath = runCatching { runtimeDir.canonicalPath }.getOrDefault(runtimeDir.absolutePath)
+        val storagePath = if (PhoneStorage.supported()) PhoneStorage.root.absolutePath else ""
+        val fontPath = if (cjkFont.isFile) cjkFont.absolutePath else ""
+        val bindsArg =
+            dataBinds.joinToString("\n") { (guest, host) ->
+                val hostReal = runCatching { host.canonicalPath }.getOrDefault(host.absolutePath)
+                "$hostReal:$guest"
+            }
+        val envPrefix =
+            listOf(
+                "OMALAUNCHER_TZ=${shellQuote(java.util.TimeZone.getDefault().id)}",
+                "OMALAUNCHER_EDITOR=${shellQuote(EDIT_COMMAND)}",
+                "OMALAUNCHER_DBUS=${shellQuote(SessionBus.ADDRESS)}",
+                "OMALAUNCHER_WAYLAND=${shellQuote(waylandSocket.name)}",
+                "OMALAUNCHER_GRAPHICS_ENV=${shellQuote(graphicsEnv.joinToString("\n"))}",
+            ).joinToString(" ")
+        val inner =
+            "$envPrefix sh ${shellQuote(chrootScript.absolutePath)} " +
+                listOf(
+                    rootPath,
+                    tmpPath,
+                    runPath,
+                    Process.myUid().toString(),
+                    storagePath,
+                    fontPath,
+                    bindsArg,
+                    script,
+                ).joinToString(" ", transform = ::shellQuote)
+        return KernelSu.suCommand(inner)
+    }
+
     private fun command(
         script: String,
         keepChildren: Boolean,
     ): List<String> {
+        if (ksuActive && chrootScript.isFile) return ksuCommand(script)
         return listOf(File(nativeDir, "libproot.so").path) +
             (if (keepChildren) emptyList() else listOf("--kill-on-exit")) +
             listOf("--link2symlink", "-0", "-r", rootfs.path) +
@@ -241,6 +318,17 @@ class Proot(
             val exe = runCatching { android.system.Os.readlink(File(dir, "exe").path) }.getOrNull()
             if (argv0 == proot || exe == loader) runCatching { android.system.Os.kill(pid, android.system.OsConstants.SIGKILL) }
         }
+        if (ksuActive && rootfs.exists()) {
+            val rootPath = runCatching { rootfs.canonicalPath }.getOrDefault(rootfs.absolutePath)
+            val q = shellQuote(rootPath)
+            val script =
+                "for p in /proc/[0-9]*; do " +
+                    "[ \"\$(readlink \"\$p/root\" 2>/dev/null)\" = $q ] && kill -9 \"\${p#/proc/}\" 2>/dev/null || true; " +
+                    "done; " +
+                    "awk -v r=$q 'index(\$2, r \"/\") == 1 { print \$2 }' /proc/mounts | sort -r | " +
+                    "while read -r m; do umount -l \"\$m\" 2>/dev/null || true; done"
+            runCatching { KernelSu.exec(script, timeoutSeconds = 10) }
+        }
     }
 
     /**
@@ -256,17 +344,22 @@ class Proot(
         keepChildren: Boolean = false,
     ): ProcessBuilder {
         if (stopped) throw java.io.IOException("Linux is stopped")
+        val useKsu = ksuActive && chrootScript.isFile
         return ProcessBuilder(command(script, keepChildren)).apply {
             environment().apply {
                 clear()
-                put("PROOT_LOADER", File(nativeDir, "libproot-loader.so").path)
-                put("PROOT_TMP_DIR", tmpDir.path)
-                put("LD_LIBRARY_PATH", nativeDir.path)
-                // The real path: proot compares it with the ones it resolved, and /data/user/0 is a symlink.
-                if (rootfs.isDirectory && (linkStore.isDirectory || linkStore.mkdirs())) put("PROOT_L2S_DIR", linkStore.canonicalPath)
-                if (!cpuPinning) {
-                    put("PROOT_HOME_CPU", "off")
-                    put("PROOT_FASTPATH", "off")
+                if (useKsu) {
+                    put("PATH", "/system/bin:/debug_ramdisk:/sbin")
+                } else {
+                    put("PROOT_LOADER", File(nativeDir, "libproot-loader.so").path)
+                    put("PROOT_TMP_DIR", tmpDir.path)
+                    put("LD_LIBRARY_PATH", nativeDir.path)
+                    // The real path: proot compares it with the ones it resolved, and /data/user/0 is a symlink.
+                    if (rootfs.isDirectory && (linkStore.isDirectory || linkStore.mkdirs())) put("PROOT_L2S_DIR", linkStore.canonicalPath)
+                    if (!cpuPinning) {
+                        put("PROOT_HOME_CPU", "off")
+                        put("PROOT_FASTPATH", "off")
+                    }
                 }
             }
             redirectErrorStream(true)
@@ -280,6 +373,8 @@ class Proot(
 
     companion object {
         private const val CPU_PINNING = "proot_cpu_pinning"
+
+        private const val KSU_CHROOT = "ksu_chroot"
 
         const val GUEST_HOME = "/root"
 

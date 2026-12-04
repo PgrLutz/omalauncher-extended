@@ -40,6 +40,7 @@ import dev.omalauncher.linux.Agent
 import dev.omalauncher.linux.LinuxState
 import dev.omalauncher.linux.agentInvocation
 import dev.omalauncher.linux.GuestShell
+import dev.omalauncher.linux.KernelSu
 import dev.omalauncher.linux.Proot
 import dev.omalauncher.linux.ShellPool
 import dev.omalauncher.linux.ShellResult
@@ -389,6 +390,8 @@ class WidgetServices(
         val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
         val mode = display?.mode
         fun num(v: Long) = Num(v.toDouble())
+        val temps = KernelSu.thermalTemps()
+        val tempsObj = if (temps.isEmpty()) Null else Obj(temps.mapValues { (_, v) -> Num(v) })
         return Obj(
             mapOf(
                 "kernel" to Str(System.getProperty("os.version").orEmpty()),
@@ -406,6 +409,9 @@ class WidgetServices(
                             "maxMhz" to (maxFreq?.let { num(it / 1000) } ?: Null),
                         ),
                     ),
+                "temps" to tempsObj,
+                "root" to bool(KernelSu.available()),
+                "ksuChroot" to bool(proot.ksuActive),
                 "display" to
                     Obj(
                         mapOf(

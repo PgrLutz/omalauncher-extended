@@ -46,6 +46,11 @@ android {
             isDefault = true
         }
         create("play") { dimension = "store" }
+        create("ksu") { dimension = "store" }
+    }
+
+    sourceSets {
+        getByName("ksu").kotlin.srcDirs("src/foss/kotlin")
     }
 
     externalNativeBuild {

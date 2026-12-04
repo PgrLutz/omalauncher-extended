@@ -61,6 +61,10 @@ usage: omalauncher location       {lat, lon, accuracy (metres), time}, approxima
        omalauncher-sync call <request>...
                                   a request to a device this phone follows, as
                                   JSON (omalauncher-sync --help lists them)
+       omalauncher install <apk>  installs an Android APK via KernelSU root
+       omalauncher uninstall <pkg>
+                                  uninstalls an Android package via KernelSU root
+       omalauncher root           {available, chroot} KernelSU root status
        omalauncher version        {version, versionCode, commands}
 
 Words that start with - are kept for options; put -- before one meant as
@@ -113,7 +117,16 @@ while [ $# -gt 0 ]; do
 done
 set -- "$cmd" ${words[@]+"${words[@]}"}
 case $1 in
-  location | battery | version | folders) [ $# -eq 1 ] || usage ;;
+  location | battery | version | folders | root) [ $# -eq 1 ] || usage ;;
+  install)
+    [ $# -eq 2 ] || usage
+    if [ ! -f "$2" ]; then
+      echo "omalauncher: install: $2 isn't a file" >&2
+      exit 2
+    fi
+    set -- install "$(absolute "$2")"
+    ;;
+  uninstall) [ $# -eq 2 ] && [ -n "$2" ] || usage ;;
   ls) [ $# -le 2 ] || usage ;;
   calendar) [ $# -le 2 ] || usage ;;
   airpods) [ $# -le 3 ] || usage ;;

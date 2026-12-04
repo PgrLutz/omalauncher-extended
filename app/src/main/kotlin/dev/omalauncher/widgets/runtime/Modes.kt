@@ -12,6 +12,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.location.LocationManager
 import android.media.AudioManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +20,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
+import dev.omalauncher.linux.KernelSu
+import dev.omalauncher.linux.WifiMetrics
 import dev.omalauncher.widgets.lang.Bool
 import dev.omalauncher.widgets.lang.Null
 import dev.omalauncher.widgets.lang.Num
@@ -121,8 +124,23 @@ class Modes(
 
     private val prefs = context.getSharedPreferences("modes", Context.MODE_PRIVATE)
 
-    fun value(): Value =
-        Obj(
+    @Suppress("DEPRECATION")
+    private fun wifiMetrics(wifiOn: Boolean): WifiMetrics? {
+        if (!wifiOn) return null
+        val mgr = runCatching { context.applicationContext.getSystemService(WifiManager::class.java) }.getOrNull()
+        val info = runCatching { mgr?.connectionInfo }.getOrNull()
+        val rssi = info?.rssi?.takeIf { it in -126..-1 }
+        val speed = info?.linkSpeed?.takeIf { it > 0 }
+        val freq = info?.frequency?.takeIf { it > 0 }
+        val ssid = info?.ssid?.trim('"')?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+        if (rssi != null) return WifiMetrics(rssi, speed, freq, ssid)
+        return KernelSu.wifiStatus()
+    }
+
+    fun value(): Value {
+        val wifiOn = global(Settings.Global.WIFI_ON).let { it == 1 || it == 2 }
+        val wifi = wifiMetrics(wifiOn)
+        return Obj(
             mapOf(
                 "dnd" to bool(dndOn()),
                 "dndAllows" to Str(dndAllows()),
@@ -139,7 +157,11 @@ class Modes(
                 "torchLevel" to if (dimmable) Num(((if (torchOn && torchStrength > 0) torchStrength else torchPicked()) * 100.0 / torchSteps).roundToInt().toDouble()) else Null,
                 "airplane" to bool(global(Settings.Global.AIRPLANE_MODE_ON) == 1),
                 // 2 is Wi-Fi left on in airplane mode.
-                "wifi" to bool(global(Settings.Global.WIFI_ON).let { it == 1 || it == 2 }),
+                "wifi" to bool(wifiOn),
+                "wifiDbm" to (wifi?.rssi?.let { Num(it.toDouble()) } ?: Null),
+                "wifiMbps" to (wifi?.linkSpeedMbps?.let { Num(it.toDouble()) } ?: Null),
+                "wifiFreq" to (wifi?.frequencyMhz?.let { Num(it.toDouble()) } ?: Null),
+                "wifiSsid" to (wifi?.ssid?.let(::Str) ?: Null),
                 "bluetooth" to bool(global(Settings.Global.BLUETOOTH_ON) == 1),
                 "location" to bool(location.isLocationEnabled),
                 "rotate" to bool(system(Settings.System.ACCELEROMETER_ROTATION) == 1),
@@ -150,6 +172,7 @@ class Modes(
                 "autoBrightness" to bool(system(Settings.System.SCREEN_BRIGHTNESS_MODE) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC),
             ),
         )
+    }
 
     /** 255 on most phones; some store more steps, and say so in the framework's own config. */
     private val maxBrightness: Int by lazy {
