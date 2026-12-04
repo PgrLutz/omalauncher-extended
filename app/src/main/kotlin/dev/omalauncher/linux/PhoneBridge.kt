@@ -326,7 +326,7 @@ class PhoneBridge(
             }.getOrNull()
         val chrootTest =
             runCatching {
-                val cmd = proot.ksuCommand("id; uname -r; ls -ld /tmp /run/user/0 /dev/ptmx /dev/pts /sdcard 2>&1")
+                val cmd = proot.ksuCommand("id; uname -r; ls -ld /dev/null /dev/ptmx /dev/pts /tmp /run/user/0 /sdcard 2>&1; dd if=/dev/urandom bs=4 count=1 2>/dev/null | wc -c")
                 val proc =
                     ProcessBuilder(cmd).apply {
                         environment().apply {

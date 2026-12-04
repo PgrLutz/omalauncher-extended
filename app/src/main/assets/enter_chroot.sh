@@ -32,10 +32,12 @@ bind_dir() {
   [ -d "$dst" ] || mkdir -p "$dst" 2>>"$LOG_FILE" || true
   if [ "$fix_perms" = "1" ] && [ -n "$APP_GID" ] && [ "$APP_GID" != "0" ]; then
     chgrp "$APP_GID" "$src" 2>/dev/null || true
-    chmod g+rws "$src" 2>/dev/null || true
+    chmod g+rwxs "$src" 2>/dev/null || true
+  elif [ "$fix_perms" = "2" ]; then
+    chmod 1777 "$src" 2>/dev/null || true
   fi
   if ! is_mounted "$dst"; then
-    mount --bind "$src" "$dst" 2>>"$LOG_FILE" || {
+    mount -o bind "$src" "$dst" 2>>"$LOG_FILE" || {
       log_err "bind_dir failed: $src -> $dst"
       return 1
     }
@@ -43,16 +45,18 @@ bind_dir() {
   return 0
 }
 
-bind_dev_node() {
+copy_dev_node() {
   node=$1
   [ -e "/dev/$node" ] || return 0
   target="$ROOTFS/dev/$node"
   if [ -d "/dev/$node" ]; then
     mkdir -p "$target" 2>/dev/null || return 0
+    is_mounted "$target" || mount -o bind "/dev/$node" "$target" 2>>"$LOG_FILE" || true
   else
-    [ -e "$target" ] || : >"$target" 2>/dev/null || return 0
+    [ -c "$target" ] || [ -b "$target" ] && return 0
+    rm -f "$target" 2>/dev/null || true
+    cp -a "/dev/$node" "$target" 2>>"$LOG_FILE" || true
   fi
-  is_mounted "$target" || mount --bind "/dev/$node" "$target" 2>>"$LOG_FILE" || true
 }
 
 setup_mounts() {
@@ -69,20 +73,23 @@ setup_mounts() {
   done
   trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT INT TERM
 
+  : >"$LOG_FILE" 2>/dev/null || true
+  chmod 666 "$LOG_FILE" 2>/dev/null || true
+
   mkdir -p "$ROOTFS/proc" "$ROOTFS/sys" "$ROOTFS/dev" "$ROOTFS/tmp" "$ROOTFS/run/user/0" 2>>"$LOG_FILE" || true
 
   if ! is_mounted "$ROOTFS/proc"; then
-    mount -t proc proc "$ROOTFS/proc" 2>>"$LOG_FILE" || mount --bind /proc "$ROOTFS/proc" 2>>"$LOG_FILE" || {
+    mount -t proc proc "$ROOTFS/proc" 2>>"$LOG_FILE" || mount -o bind /proc "$ROOTFS/proc" 2>>"$LOG_FILE" || {
       log_err "failed to mount $ROOTFS/proc"
       return 1
     }
   fi
 
   if ! is_mounted "$ROOTFS/sys"; then
-    mount -t sysfs sysfs "$ROOTFS/sys" 2>>"$LOG_FILE" || mount --bind /sys "$ROOTFS/sys" 2>>"$LOG_FILE" || true
+    mount -t sysfs sysfs "$ROOTFS/sys" 2>>"$LOG_FILE" || mount -o bind /sys "$ROOTFS/sys" 2>>"$LOG_FILE" || true
   fi
 
-  # Android /dev is a shared mount; a private tmpfs avoids propagating mounts or unmounts into host /dev.
+  # Android /dev is a shared mount; a private tmpfs with copied/mknod device nodes avoids toybox losetup and host propagation.
   if ! is_mounted "$ROOTFS/dev"; then
     if mount -t tmpfs -o mode=755,nosuid tmpfs "$ROOTFS/dev" 2>>"$LOG_FILE"; then
       ln -sfn /proc/self/fd "$ROOTFS/dev/fd" 2>/dev/null || true
@@ -90,26 +97,33 @@ setup_mounts() {
       ln -sfn /proc/self/fd/1 "$ROOTFS/dev/stdout" 2>/dev/null || true
       ln -sfn /proc/self/fd/2 "$ROOTFS/dev/stderr" 2>/dev/null || true
       for n in null zero full random urandom tty ptmx ashmem kgsl-3d0 ion tun dri dma_heap; do
-        bind_dev_node "$n"
+        copy_dev_node "$n"
       done
+      [ -c "$ROOTFS/dev/null" ] || mknod -m 666 "$ROOTFS/dev/null" c 1 3 2>>"$LOG_FILE" || true
+      [ -c "$ROOTFS/dev/zero" ] || mknod -m 666 "$ROOTFS/dev/zero" c 1 5 2>>"$LOG_FILE" || true
+      [ -c "$ROOTFS/dev/full" ] || mknod -m 666 "$ROOTFS/dev/full" c 1 7 2>>"$LOG_FILE" || true
+      [ -c "$ROOTFS/dev/random" ] || mknod -m 666 "$ROOTFS/dev/random" c 1 8 2>>"$LOG_FILE" || true
+      [ -c "$ROOTFS/dev/urandom" ] || mknod -m 666 "$ROOTFS/dev/urandom" c 1 9 2>>"$LOG_FILE" || true
+      [ -c "$ROOTFS/dev/tty" ] || mknod -m 666 "$ROOTFS/dev/tty" c 5 0 2>>"$LOG_FILE" || true
+      [ -c "$ROOTFS/dev/ptmx" ] || mknod -m 666 "$ROOTFS/dev/ptmx" c 5 2 2>>"$LOG_FILE" || true
     else
-      mount --bind /dev "$ROOTFS/dev" 2>>"$LOG_FILE" || {
+      mount -o bind /dev "$ROOTFS/dev" 2>>"$LOG_FILE" || {
         log_err "failed to mount $ROOTFS/dev"
         return 1
       }
-      mount -o rslave "$ROOTFS/dev" 2>/dev/null || mount -o private "$ROOTFS/dev" 2>/dev/null || mount --make-private "$ROOTFS/dev" 2>/dev/null || true
+      mount -o rslave "$ROOTFS/dev" 2>/dev/null || mount -o private "$ROOTFS/dev" 2>/dev/null || true
     fi
   fi
 
   mkdir -p "$ROOTFS/dev/pts" "$ROOTFS/dev/shm" 2>/dev/null || true
   if ! is_mounted "$ROOTFS/dev/pts"; then
-    mount --bind /dev/pts "$ROOTFS/dev/pts" 2>>"$LOG_FILE" || {
+    mount -o bind /dev/pts "$ROOTFS/dev/pts" 2>>"$LOG_FILE" || {
       log_err "failed to bind /dev/pts -> $ROOTFS/dev/pts"
       return 1
     }
   fi
 
-  bind_dir "$TMP_DIR" "$ROOTFS/tmp" 1 || return 1
+  bind_dir "$TMP_DIR" "$ROOTFS/tmp" 2 || return 1
   bind_dir "$TMP_DIR" "$ROOTFS/dev/shm" 0 || true
   # Wayland and XDG clients expect XDG_RUNTIME_DIR to stay 0700 rather than group-writable.
   bind_dir "$RUNTIME_DIR" "$ROOTFS/run/user/0" 0 || return 1
@@ -118,7 +132,7 @@ setup_mounts() {
     mkdir -p "$ROOTFS/sdcard" 2>/dev/null || true
     for cand in "$STORAGE_DIR" /mnt/user/0/emulated/0 /data/media/0; do
       [ -n "$cand" ] && [ -d "$cand" ] || continue
-      if mount --bind "$cand" "$ROOTFS/sdcard" 2>>"$LOG_FILE"; then
+      if mount -o bind "$cand" "$ROOTFS/sdcard" 2>>"$LOG_FILE"; then
         break
       fi
     done
@@ -128,7 +142,7 @@ setup_mounts() {
     dst_font="$ROOTFS/usr/share/fonts/android/NotoSansCJK-Regular.ttc"
     mkdir -p "$(dirname "$dst_font")" 2>/dev/null || true
     [ -f "$dst_font" ] || touch "$dst_font" 2>/dev/null || true
-    is_mounted "$dst_font" || mount --bind "$CJK_FONT" "$dst_font" 2>>"$LOG_FILE" || true
+    is_mounted "$dst_font" || mount -o bind "$CJK_FONT" "$dst_font" 2>>"$LOG_FILE" || true
   fi
 
   if [ -n "$DATA_BINDS" ]; then
