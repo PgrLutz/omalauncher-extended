@@ -9,6 +9,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.foundation.pager.PagerState
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -235,6 +236,8 @@ internal class Arrange {
 
     var folder by mutableStateOf<String?>(null)
 
+    val folderScroll = ScrollState(0)
+
     var naming by mutableStateOf(false)
 
     var bar by mutableStateOf<IntRect?>(null)
@@ -402,7 +405,8 @@ internal fun HomeGrid(
                                 if (fg.panel.has(position)) {
                                     outSince = 0L
                                     val apps = (itemsOn(from).firstOrNull { it.key == (item as Shortcut).folder } as? Folder)?.apps.orEmpty()
-                                    val to = apps.indices.minByOrNull { (fg.app(it).center.toOffset() - position).getDistanceSquared() } ?: continue
+                                    val scroll = arrange.folderScroll.value
+                                    val to = apps.indices.minByOrNull { (fg.app(it, scroll).center.toOffset() - position).getDistanceSquared() } ?: continue
                                     when {
                                         to == apps.indexOfFirst { it.key == item.key } -> aimSince = 0L
                                         to != aim || aimSince == 0L -> aimSince = now
@@ -529,8 +533,9 @@ internal fun HomeGrid(
                         val open = folderPage?.let { p -> itemsOn(p).firstOrNull { it.key == arrange.folder } as? Folder }
                         if (open == null) arrange.folder = null
                         if (open != null && folderPage != null) {
-                            val fg = FolderGeometry(size.width, g.height, g.cellW, g.cellH, g.gap, open.apps.size, this)
-                            val hit = open.apps.indices.firstOrNull { fg.app(it).has(start) }
+                            val fg = FolderGeometry(size.width, g.height, g.cellW, g.cellH, g.gap, open.apps.size, this, g.pad)
+                            val scroll = arrange.folderScroll.value
+                            val hit = if (fg.body.has(start)) open.apps.indices.firstOrNull { fg.app(it, scroll).has(start) } else null
                             if (open.apps.any { it.key == sel }) {
                                 if (arrange.bar?.has(start) == true) return@awaitEachGesture
                                 down.consume()
@@ -538,7 +543,7 @@ internal fun HomeGrid(
                                     arrange.holding = true
                                     val moved =
                                         try {
-                                            moveDrag(down.id, start, open.apps[hit], Cell(0, 0, 1, 1), folderPage, fg.app(hit), fg)
+                                            moveDrag(down.id, start, open.apps[hit], Cell(0, 0, 1, 1), folderPage, fg.app(hit, scroll), fg)
                                         } finally {
                                             arrange.holding = false
                                         }
@@ -550,6 +555,7 @@ internal fun HomeGrid(
                                 return@awaitEachGesture
                             }
                             if (hit == null) {
+                                if (fg.body.has(start) && fg.scrollable) return@awaitEachGesture
                                 down.consume()
                                 if (!fg.panel.has(start)) arrange.folder = null
                                 trackUntilUp(down.id)?.let { up -> arrange.naming = fg.header.has(start) && fg.header.has(up) }
@@ -560,7 +566,7 @@ internal fun HomeGrid(
                             arrange.holding = true
                             val moved =
                                 try {
-                                    moveDrag(down.id, start, open.apps[hit], Cell(0, 0, 1, 1), folderPage, fg.app(hit), fg)
+                                    moveDrag(down.id, start, open.apps[hit], Cell(0, 0, 1, 1), folderPage, fg.app(hit, scroll), fg)
                                 } finally {
                                     arrange.holding = false
                                 }
@@ -639,7 +645,7 @@ internal fun HomeGrid(
             CompositionLocalProvider(LocalLongPressClaim provides claims) {
                 // Composing the page beyond, a face's shaders drawn with it, as a swipe started held up its first frames.
                 val homeCovered = LocalHomeCovered.current
-                HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2, key = { slots.getOrNull(it)?.first() ?: -it }, userScrollEnabled = !locked) { slot ->
+                HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2, key = { slots.getOrNull(it)?.first() ?: -it }, userScrollEnabled = !locked && arrange.folder == null) { slot ->
                     val shown = pagesAt(slot, slots)
                     val g = gridFor(shown, grid to wide)
                     val covered = remember(homeCovered, pager, slot) { { homeCovered() || pager.layoutInfo.visiblePagesInfo.none { it.index == slot } } }
@@ -657,13 +663,15 @@ internal fun HomeGrid(
             }
 
             val openFolder = arrange.folder?.let { key -> pagesAt(pager.currentPage, slots).firstNotNullOfOrNull { p -> itemsOn(p).firstOrNull { it.key == key } as? Folder } }
+            LaunchedEffect(arrange.folder) { arrange.folderScroll.scrollTo(0) }
             if (openFolder != null) {
-                val fg = FolderGeometry(width * per, grid.height, grid.cellW, grid.cellH, gap, openFolder.apps.size, density)
+                val fg = FolderGeometry(width * per, grid.height, grid.cellW, grid.cellH, gap, openFolder.apps.size, density, grid.pad)
                 FolderPanel(
                     openFolder,
                     fg,
                     tile,
-                    arrange.carry?.item?.key,
+                    scrollState = arrange.folderScroll,
+                    carried = arrange.carry?.item?.key,
                     selected = selected.takeIf { !arrange.holding },
                     actions = actions,
                     onBar = { arrange.bar = it },

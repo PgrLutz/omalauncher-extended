@@ -95,7 +95,6 @@ object AgentHooks {
                 mapOf(
                     "SessionStart" to flat,
                     "PreInvocation" to flat,
-                    "PreToolUse" to grouped,
                     "PostToolUse" to grouped,
                     "Stop" to flat,
                 ),

@@ -87,7 +87,8 @@ data class AgentEvent(
                 "SessionStart" -> AgentEvent(Kind.Start, session, null, cwd)
                 "UserPromptSubmit", "PreInvocation" -> AgentEvent(Kind.Prompt, session, clip(f.text("prompt") ?: f.text("lastUserInput")), cwd)
                 "PreToolUse" -> AgentEvent(Kind.Tool, session, toolSummary(f), cwd)
-                "PostToolUse", "PostInvocation" -> AgentEvent(Kind.ToolDone, session, null, cwd)
+                "PostToolUse" -> AgentEvent(Kind.ToolDone, session, toolSummary(f), cwd)
+                "PostInvocation" -> AgentEvent(Kind.ToolDone, session, null, cwd)
                 "PermissionRequest" -> AgentEvent(Kind.Permission, session, toolSummary(f) ?: clip(f.text("message")), cwd)
                 "Notification" -> {
                     val type = f.text("notification_type")

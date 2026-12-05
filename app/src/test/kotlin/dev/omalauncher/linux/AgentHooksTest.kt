@@ -43,6 +43,8 @@ class AgentHooksTest {
         val added = AgentHooks.mergeAntigravity(initial, install = true)
         assertNotNull(added)
         assertTrue(added!!.contains(AgentHooks.AGY_HOOK_NAME))
+        assertTrue(added.contains("PostToolUse"))
+        assertFalse(added.contains("PreToolUse"))
         assertTrue(added.contains("echo lint"))
         assertNull(AgentHooks.mergeAntigravity(added, install = true))
         val removed = AgentHooks.mergeAntigravity(added, install = false)
@@ -52,9 +54,9 @@ class AgentHooksTest {
 
         val tool =
             AgentEvent.parse(
-                """{"hookEventName":"PreToolUse","conversationId":"c1","cwd":"/root/proj","toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}""",
+                """{"hookEventName":"PostToolUse","conversationId":"c1","cwd":"/root/proj","toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}""",
             )!!
-        assertEquals(AgentEvent.Kind.Tool, tool.kind)
+        assertEquals(AgentEvent.Kind.ToolDone, tool.kind)
         assertEquals("c1", tool.session)
         assertEquals("run_command: git status", tool.summary)
 

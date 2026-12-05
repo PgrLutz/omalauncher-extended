@@ -1,7 +1,10 @@
 #!/bin/bash
 set -u
 inbox=${OMALAUNCHER_AGENT_INBOX:-/run/user/0/agent-status}
-[ -d "$inbox" ] || exit 0
+if [ ! -d "$inbox" ]; then
+  [ "${1:-}" = agy ] && printf '{}\n'
+  exit 0
+fi
 [ $# -ge 1 ] || exit 2
 id="${EPOCHREALTIME/[.,]/}-$$"
 

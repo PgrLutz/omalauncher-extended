@@ -2,6 +2,7 @@ package dev.omalauncher.ui.home
 
 import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -11,13 +12,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -133,37 +138,59 @@ internal class FolderGeometry(
     gap: Int,
     count: Int,
     density: Density,
+    safe: GridPad = GridPad(0, 0, 0, 0),
 ) {
     val cols = ceil(sqrt(count.toFloat())).toInt().coerceIn(2, 4)
     private val rows = ((count + cols - 1) / cols).coerceAtLeast(1)
     private val pad = with(density) { 16.dp.roundToPx() }
-    private val margin = with(density) { 16.dp.roundToPx() }
+    private val margin = with(density) { 12.dp.roundToPx() }
     private val head = with(density) { 40.dp.roundToPx() }
+    val safeTop = safe.top
+    val safeBottom = height - safe.bottom
+    private val areaLeft = safe.left + margin
+    private val areaTop = safe.top + margin
+    private val areaRight = (width - safe.right - margin).coerceAtLeast(areaLeft + 1)
+    private val areaBottom = (height - safe.bottom - margin).coerceAtLeast(areaTop + 1)
+    private val availW = (areaRight - areaLeft).coerceAtLeast(1)
+    private val availH = (areaBottom - areaTop).coerceAtLeast(1)
     private val scale =
         minOf(
             1f,
-            (width - 2 * margin - 2 * pad) / (cols * cellW),
-            (height - 2 * margin - 2 * pad - head) / (rows * cellH),
+            (availW - 2 * pad).coerceAtLeast(1) / (cols * cellW),
         )
     private val w = cellW * scale
     private val h = cellH * scale
     private val gap = gap
 
+    val contentHeight: Int = (rows * h).roundToInt()
+
     val panel: IntRect =
         run {
             val pw = (cols * w).roundToInt() + 2 * pad
-            val ph = (rows * h).roundToInt() + 2 * pad + head
-            val left = (width - pw) / 2
-            val top = (height - ph) / 2
+            val ph = minOf(contentHeight + 2 * pad + head, availH).coerceAtLeast(minOf(head + 2 * pad, availH))
+            val left = areaLeft + (availW - pw) / 2
+            val top = areaTop + (availH - ph) / 2
             IntRect(left, top, left + pw, top + ph)
         }
 
     val header: IntRect get() = IntRect(panel.left, panel.top, panel.right, panel.top + pad + head)
 
-    fun app(i: Int): IntRect {
-        val left = panel.left + pad + (i % cols) * w
-        val top = panel.top + pad + head + (i / cols) * h
+    val body: IntRect get() = IntRect(panel.left + pad, panel.top + pad + head, panel.right - pad, (panel.bottom - pad).coerceAtLeast(panel.top + pad + head))
+
+    val scrollable: Boolean get() = contentHeight > body.height
+
+    fun appInBody(i: Int): IntRect {
+        val left = (i % cols) * w
+        val top = (i / cols) * h
         return IntRect((left + gap / 2f).roundToInt(), (top + gap / 2f).roundToInt(), (left + w - gap / 2f).roundToInt(), (top + h - gap / 2f).roundToInt())
+    }
+
+    fun app(
+        i: Int,
+        scroll: Int = 0,
+    ): IntRect {
+        val r = appInBody(i)
+        return IntRect(body.left + r.left, body.top + r.top - scroll, body.left + r.right, body.top + r.bottom - scroll)
     }
 }
 
@@ -172,6 +199,7 @@ internal fun FolderPanel(
     folder: Folder,
     geometry: FolderGeometry,
     render: @Composable (HomeItem, Modifier, Boolean) -> Unit,
+    scrollState: ScrollState,
     carried: String? = null,
     selected: String? = null,
     actions: @Composable (HomeItem) -> Unit = {},
@@ -234,29 +262,59 @@ internal fun FolderPanel(
                 )
             }
         }
-        folder.apps.forEachIndexed { i, app ->
-            if (app.key == carried) return@forEachIndexed
-            val r = geometry.app(i)
-            key(app.key) {
-                val at = animateIntOffsetAsState(IntOffset(r.left, r.top))
-                render(
-                    app,
-                    Modifier
-                        .offset { at.value }
-                        .size(with(density) { r.width.toDp() }, with(density) { r.height.toDp() }),
-                    app.key == selected,
-                )
+        val b = geometry.body
+        Box(
+            Modifier
+                .offset { IntOffset(b.left, b.top) }
+                .size(with(density) { b.width.toDp() }, with(density) { b.height.toDp() })
+                .clipToBounds()
+                .verticalScroll(scrollState, enabled = geometry.scrollable),
+        ) {
+            Box(Modifier.fillMaxWidth().height(with(density) { geometry.contentHeight.toDp() })) {
+                folder.apps.forEachIndexed { i, app ->
+                    if (app.key == carried) return@forEachIndexed
+                    val r = geometry.appInBody(i)
+                    key(app.key) {
+                        val at = animateIntOffsetAsState(IntOffset(r.left, r.top))
+                        render(
+                            app,
+                            Modifier
+                                .offset { at.value }
+                                .size(with(density) { r.width.toDp() }, with(density) { r.height.toDp() }),
+                            app.key == selected,
+                        )
+                    }
+                }
             }
+        }
+        if (geometry.scrollable && b.height > 0) {
+            val maxScroll = (geometry.contentHeight - b.height).coerceAtLeast(1)
+            val thumbH = (b.height * (b.height.toFloat() / geometry.contentHeight)).roundToInt().coerceAtLeast(with(density) { 24.dp.roundToPx() }).coerceAtMost(b.height)
+            Box(
+                Modifier
+                    .offset {
+                        val f = (scrollState.value.toFloat() / maxScroll).coerceIn(0f, 1f)
+                        IntOffset(p.right - 7.dp.roundToPx(), b.top + ((b.height - thumbH) * f).roundToInt())
+                    }
+                    .size(3.dp, with(density) { thumbH.toDp() })
+                    .background(Palette.accent.copy(alpha = 0.45f), RoundedCornerShape(2.dp)),
+            )
         }
         val sel = folder.apps.indexOfFirst { it.key == selected }
         if (sel >= 0) {
-            val r = geometry.app(sel)
+            val r = geometry.app(sel, scrollState.value)
             val barGap = with(density) { 8.dp.roundToPx() }
-            fun at(size: IntSize) =
-                IntOffset(
-                    r.left.coerceAtMost(p.right - size.width).coerceAtLeast(0),
-                    (p.top - size.height - barGap).takeIf { it >= 0 } ?: (p.bottom + barGap),
-                )
+            fun at(size: IntSize): IntOffset {
+                val x = r.left.coerceAtMost(p.right - size.width).coerceAtLeast(p.left.coerceAtLeast(0))
+                val y =
+                    when {
+                        p.top - size.height - barGap >= geometry.safeTop -> p.top - size.height - barGap
+                        p.bottom + barGap + size.height <= geometry.safeBottom -> p.bottom + barGap
+                        r.top - size.height - barGap >= p.top -> r.top - size.height - barGap
+                        else -> (r.bottom + barGap).coerceAtMost(p.bottom - size.height).coerceAtLeast(p.top)
+                    }
+                return IntOffset(x, y)
+            }
             DisposableEffect(Unit) { onDispose { onBar(null) } }
             Box(
                 Modifier
