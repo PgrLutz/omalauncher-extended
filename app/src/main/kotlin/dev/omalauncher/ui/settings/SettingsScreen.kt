@@ -2,7 +2,9 @@ package dev.omalauncher.ui.settings
 
 import android.app.role.RoleManager
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.setValue
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.omalauncher.system.AppLanguage
+import dev.omalauncher.Backup
 import dev.omalauncher.BuildConfig
 import dev.omalauncher.net.LocalNetwork
 import dev.omalauncher.R
@@ -58,10 +62,12 @@ import dev.omalauncher.widgets.Market
 import dev.omalauncher.widgets.WidgetEngine
 import dev.omalauncher.widgets.market.CatalogEntry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.omalauncher.ui.BelowAnchorEnd
 import dev.omalauncher.ui.BracketAction
 import dev.omalauncher.ui.ChoicePopup
+import dev.omalauncher.ui.ConfirmDialog
 import dev.omalauncher.ui.Glyph
 import dev.omalauncher.ui.JobLog
 import dev.omalauncher.ui.Mono
@@ -148,6 +154,7 @@ fun SettingsScreen(
                 },
                 SettingsRow(R.string.settings_packages, if (installed) stringResource(R.string.settings_packages_subtitle) else needsLinux, if (installed) onPackages else onLinux),
                 SettingsRow(R.string.link_computers_title, linkedComputersStatus(runtime), onComputers),
+                backupRow(),
                 if (notHome) {
                     SettingsRow(R.string.settings_home_app, stringResource(R.string.settings_home_app_subtitle)) {
                         askHome.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))
@@ -193,6 +200,63 @@ private fun languageRow(): SettingsRow {
     val label = { tag: String? -> tag?.let(AppLanguage::name) ?: phone }
     return SettingsRow(R.string.settings_language, label(picked)) {}.apply {
         menu = { close -> ChoicePopup(listOf(null) + AppLanguage.supported, picked, BelowAnchorEnd, onDismiss = close, onPick = { AppLanguage.pick(context, it) }, label = label) }
+    }
+}
+
+@Composable
+private fun backupRow(): SettingsRow {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var importing by remember { mutableStateOf<Uri?>(null) }
+    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val export =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME)) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { Backup.export(context, uri) } }
+                toast(result.exceptionOrNull()?.let { context.getString(R.string.backup_export_failed, it.message) } ?: context.getString(R.string.backup_exported))
+            }
+        }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { importing = it }
+    importing?.let { uri ->
+        ConfirmDialog(
+            stringResource(R.string.backup_import_title),
+            stringResource(R.string.backup_import_message),
+            stringResource(R.string.backup_import_confirm),
+            onDismiss = { importing = null },
+        ) {
+            importing = null
+            scope.launch {
+                val error = withContext(Dispatchers.IO) { runCatching { Backup.import(context, uri) }.exceptionOrNull() }
+                toast(
+                    when {
+                        error is Backup.NotABackup && error.newer -> context.getString(R.string.backup_newer)
+                        error is Backup.NotABackup -> context.getString(R.string.backup_not_a_backup)
+                        else -> context.getString(R.string.backup_import_failed, error?.message)
+                    },
+                )
+            }
+        }
+    }
+    val exportLabel = stringResource(R.string.backup_export)
+    val importLabel = stringResource(R.string.backup_import)
+    return SettingsRow(R.string.settings_backup, stringResource(R.string.settings_backup_subtitle)) {}.apply {
+        menu = { close ->
+            ChoicePopup(
+                listOf(true, false),
+                null,
+                BelowAnchorEnd,
+                onDismiss = close,
+                onPick = { exporting ->
+                    if (exporting) {
+                        export.launch("omalauncher-${java.time.LocalDate.now()}.zip")
+                    } else {
+                        open.launch(arrayOf(Backup.MIME, "application/x-zip-compressed", "application/octet-stream"))
+                    }
+                },
+                label = { if (it) exportLabel else importLabel },
+            )
+        }
     }
 }
 

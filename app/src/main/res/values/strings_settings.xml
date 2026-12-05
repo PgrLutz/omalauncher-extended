@@ -81,6 +81,18 @@
 
     <string name="settings_android">android settings</string>
     <string name="settings_android_subtitle">the phone\'s system settings</string>
+    <string name="settings_backup">backup</string>
+    <string name="settings_backup_subtitle">export or restore home, style, widgets and themes</string>
+    <string name="backup_export">export backup</string>
+    <string name="backup_import">import backup</string>
+    <string name="backup_exported">backup saved</string>
+    <string name="backup_export_failed">couldn\'t save backup: %1$s</string>
+    <string name="backup_import_title">restore backup</string>
+    <string name="backup_import_message">replaces your current home layout, style, widgets and themes, then restarts the launcher. linux is untouched.</string>
+    <string name="backup_import_confirm">restore</string>
+    <string name="backup_newer">this backup was made by a newer launcher</string>
+    <string name="backup_not_a_backup">that file isn\'t an omalauncher backup</string>
+    <string name="backup_import_failed">couldn\'t restore backup: %1$s</string>
     <string name="settings_licenses">licenses</string>
     <string name="settings_licenses_subtitle">open source software in Omalauncher</string>
     <string name="settings_hall_of_fame">hall of fame</string>
