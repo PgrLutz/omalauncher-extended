@@ -17,7 +17,10 @@ class AppUsage(
 
     private val scores = mutableStateMapOf<String, Pair<Double, Long>>()
 
-    var pinned by mutableStateOf(loadPinned())
+    var pinned by mutableStateOf(loadList(PINNED_KEY))
+        private set
+
+    var hidden by mutableStateOf(loadList(HIDDEN_KEY))
         private set
 
     init {
@@ -30,8 +33,8 @@ class AppUsage(
     var recent by mutableStateOf(order())
         private set
 
-    private fun loadPinned(): List<String> =
-        launcherPrefs.getString(PINNED_KEY, null)
+    private fun loadList(key: String): List<String> =
+        launcherPrefs.getString(key, null)
             ?.split('\n')
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
@@ -44,14 +47,24 @@ class AppUsage(
         settle()
     }
 
+    private fun saveHidden(list: List<String>) {
+        hidden = list
+        launcherPrefs.edit().putString(HIDDEN_KEY, list.joinToString("\n")).apply()
+        settle()
+    }
+
     fun reloadPinned() {
-        pinned = loadPinned()
+        pinned = loadList(PINNED_KEY)
+        hidden = loadList(HIDDEN_KEY)
         settle()
     }
 
     fun isPinned(key: String): Boolean = key in pinned
 
+    fun isHidden(key: String): Boolean = key in hidden
+
     fun pinRecent(key: String) {
+        if (key in hidden) saveHidden(hidden - key)
         if (key in pinned) return
         savePinned(pinned + key)
     }
@@ -61,9 +74,27 @@ class AppUsage(
         savePinned(pinned - key)
     }
 
+    fun hideRecent(key: String) {
+        if (key in pinned) savePinned(pinned - key)
+        if (key in hidden) return
+        saveHidden(hidden + key)
+    }
+
+    fun unhideRecent(key: String) {
+        if (key !in hidden) return
+        saveHidden(hidden - key)
+    }
+
+    fun clearHiddenRecent() {
+        if (hidden.isEmpty()) return
+        saveHidden(emptyList())
+    }
+
     private fun order(): List<String> {
-        val dynamic = scores.entries.sortedByDescending { it.value.second }.map { it.key }
-        return if (pinned.isEmpty()) dynamic else (pinned + dynamic).distinct()
+        val blocked = hidden.toHashSet()
+        val dynamic = scores.entries.sortedByDescending { it.value.second }.map { it.key }.filterNot { it in blocked }
+        val keptPinned = pinned.filterNot { it in blocked }
+        return if (keptPinned.isEmpty()) dynamic else (keptPinned + dynamic).distinct()
     }
 
     var settled by mutableIntStateOf(0)
@@ -94,5 +125,6 @@ class AppUsage(
     private companion object {
         const val HALF_LIFE = 14 * 24 * 60 * 60 * 1000.0
         const val PINNED_KEY = "recent_pinned"
+        const val HIDDEN_KEY = "recent_hidden"
     }
 }

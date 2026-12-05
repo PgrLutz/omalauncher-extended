@@ -13,7 +13,7 @@ panel "app drawer" {
     en {
       personal: "personal"; work: "work"; apps: "apps"; linux: "linux"; shortcuts: "shortcuts"; android: "android"
       workApps: "work apps"; workPaused: "work apps paused"; linuxApps: "linux apps"; appStore: "app store"
-      pin: "add to home"; pinRecent: "pin to recents"; unpinRecent: "unpin from recents"; info: "app info"; uninstall: "uninstall"; remove: "remove"; edit: "edit"; voice: "edit by voice"; share: "share"
+      pin: "add to home"; pinRecent: "pin to recents"; unpinRecent: "unpin from recents"; hideRecent: "hide from recents"; unhideRecent: "show in recents"; info: "app info"; uninstall: "uninstall"; remove: "remove"; edit: "edit"; voice: "edit by voice"; share: "share"
       forcestop: "force stop"; freeze: "freeze"
       settings: "settings"; turnOn: "turn on"; pause: "pause"; installing: "installing…"; installLinux: "install linux"; startLinux: "start linux"
       windows: "open windows"; copy: "copy"; openUrl: "open url"; contacts: "contacts"; calendar: "calendar"; call: "call"; installPkg: "install"; findFiles: "find files"
@@ -23,7 +23,7 @@ panel "app drawer" {
     id {
       personal: "pribadi"; work: "kerja"; apps: "aplikasi"; linux: "linux"; shortcuts: "pintasan"; android: "android"
       workApps: "aplikasi kerja"; workPaused: "aplikasi kerja dijeda"; linuxApps: "aplikasi linux"; appStore: "toko aplikasi"
-      pin: "tambah ke layar utama"; pinRecent: "sematkan di terbaru"; unpinRecent: "lepas dari terbaru"; info: "info aplikasi"; uninstall: "uninstal"; remove: "hapus"; edit: "edit"; voice: "edit dengan suara"; share: "bagikan"
+      pin: "tambah ke layar utama"; pinRecent: "sematkan di terbaru"; unpinRecent: "lepas dari terbaru"; hideRecent: "sembunyikan dari terbaru"; unhideRecent: "tampilkan di terbaru"; info: "info aplikasi"; uninstall: "uninstal"; remove: "hapus"; edit: "edit"; voice: "edit dengan suara"; share: "bagikan"
       forcestop: "paksa berhenti"; freeze: "bekukan"
       settings: "setelan"; turnOn: "aktifkan"; pause: "jeda"; installing: "menginstal…"; installLinux: "instal linux"; startLinux: "mulai linux"
       windows: "jendela terbuka"; copy: "salin"; openUrl: "buka url"; contacts: "kontak"; calendar: "kalender"; call: "telepon"; installPkg: "instal"; findFiles: "cari berkas"
@@ -33,7 +33,7 @@ panel "app drawer" {
     es {
       personal: "personal"; work: "trabajo"; apps: "apps"; linux: "linux"; shortcuts: "accesos directos"; android: "android"
       workApps: "apps de trabajo"; workPaused: "apps de trabajo en pausa"; linuxApps: "apps de linux"; appStore: "tienda de apps"
-      pin: "agregar a inicio"; pinRecent: "fijar en recientes"; unpinRecent: "desfijar de recientes"; info: "info de la app"; uninstall: "desinstalar"; remove: "quitar"; edit: "editar"; voice: "editar por voz"; share: "compartir"
+      pin: "agregar a inicio"; pinRecent: "fijar en recientes"; unpinRecent: "desfijar de recientes"; hideRecent: "ocultar de recientes"; unhideRecent: "mostrar en recientes"; info: "info de la app"; uninstall: "desinstalar"; remove: "quitar"; edit: "editar"; voice: "editar por voz"; share: "compartir"
       forcestop: "forzar detención"; freeze: "congelar"
       settings: "configuración"; turnOn: "activar"; pause: "pausar"; installing: "instalando…"; installLinux: "instalar linux"; startLinux: "iniciar linux"
       windows: "ventanas abiertas"; copy: "copiar"; openUrl: "abrir url"; contacts: "contactos"; calendar: "calendario"; call: "llamar"; installPkg: "instalar"; findFiles: "buscar archivos"
@@ -43,7 +43,7 @@ panel "app drawer" {
     pt {
       personal: "pessoal"; work: "trabalho"; apps: "apps"; linux: "linux"; shortcuts: "atalhos"; android: "android"
       workApps: "apps de trabalho"; workPaused: "apps de trabalho pausados"; linuxApps: "apps linux"; appStore: "loja de apps"
-      pin: "adicionar à tela inicial"; pinRecent: "fixar nos recentes"; unpinRecent: "desafixar dos recentes"; info: "informações do app"; uninstall: "desinstalar"; remove: "remover"; edit: "editar"; voice: "editar por voz"; share: "compartilhar"
+      pin: "adicionar à tela inicial"; pinRecent: "fixar nos recentes"; unpinRecent: "desafixar dos recentes"; hideRecent: "ocultar dos recentes"; unhideRecent: "mostrar nos recentes"; info: "informações do app"; uninstall: "desinstalar"; remove: "remover"; edit: "editar"; voice: "editar por voz"; share: "compartilhar"
       forcestop: "forçar parada"; freeze: "congelar"
       settings: "configurações"; turnOn: "ativar"; pause: "pausar"; installing: "instalando…"; installLinux: "instalar linux"; startLinux: "iniciar linux"
       windows: "janelas abertas"; copy: "copiar"; openUrl: "abrir url"; contacts: "contatos"; calendar: "calendário"; call: "ligar"; installPkg: "instalar"; findFiles: "buscar arquivos"
@@ -53,7 +53,7 @@ panel "app drawer" {
     de {
       personal: "persönlich"; work: "arbeit"; apps: "apps"; linux: "linux"; shortcuts: "verknüpfungen"; android: "android"
       workApps: "arbeits-apps"; workPaused: "arbeits-apps pausiert"; linuxApps: "linux-apps"; appStore: "app-store"
-      pin: "zum startbildschirm hinzufügen"; pinRecent: "in zuletzt anheften"; unpinRecent: "aus zuletzt lösen"; info: "app-info"; uninstall: "deinstallieren"; remove: "entfernen"; edit: "bearbeiten"; voice: "per sprache bearbeiten"; share: "teilen"
+      pin: "zum startbildschirm hinzufügen"; pinRecent: "in zuletzt anheften"; unpinRecent: "aus zuletzt lösen"; hideRecent: "aus zuletzt ausblenden"; unhideRecent: "in zuletzt anzeigen"; info: "app-info"; uninstall: "deinstallieren"; remove: "entfernen"; edit: "bearbeiten"; voice: "per sprache bearbeiten"; share: "teilen"
       forcestop: "beenden erzwingen"; freeze: "einfrieren"
       settings: "einstellungen"; turnOn: "aktivieren"; pause: "pausieren"; installing: "wird installiert…"; installLinux: "linux installieren"; startLinux: "linux starten"
       windows: "offene fenster"; copy: "kopieren"; openUrl: "url öffnen"; contacts: "kontakte"; calendar: "kalender"; call: "anrufen"; installPkg: "installieren"; findFiles: "dateien finden"
@@ -63,7 +63,7 @@ panel "app drawer" {
     zh {
       personal: "个人"; work: "工作"; apps: "应用"; linux: "linux"; shortcuts: "快捷方式"; android: "android"
       workApps: "工作应用"; workPaused: "工作应用已暂停"; linuxApps: "linux 应用"; appStore: "应用商店"
-      pin: "添加到主屏幕"; pinRecent: "固定到最近使用"; unpinRecent: "取消固定"; info: "应用信息"; uninstall: "卸载"; remove: "移除"; edit: "编辑"; voice: "语音编辑"; share: "分享"
+      pin: "添加到主屏幕"; pinRecent: "固定到最近使用"; unpinRecent: "取消固定"; hideRecent: "从最近隐藏"; unhideRecent: "在最近显示"; info: "应用信息"; uninstall: "卸载"; remove: "移除"; edit: "编辑"; voice: "语音编辑"; share: "分享"
       forcestop: "强行停止"; freeze: "冻结"
       settings: "设置"; turnOn: "开启"; pause: "暂停"; installing: "正在安装…"; installLinux: "安装 linux"; startLinux: "启动 linux"
       windows: "已打开窗口"; copy: "复制"; openUrl: "打开链接"; contacts: "联系人"; calendar: "日历"; call: "拨打"; installPkg: "安装"; findFiles: "查找文件"
@@ -73,7 +73,7 @@ panel "app drawer" {
     ru {
       personal: "личные"; work: "рабочие"; apps: "приложения"; linux: "linux"; shortcuts: "ярлыки"; android: "android"
       workApps: "рабочие приложения"; workPaused: "рабочие приложения приостановлены"; linuxApps: "приложения linux"; appStore: "магазин приложений"
-      pin: "добавить на главный экран"; pinRecent: "закрепить в недавних"; unpinRecent: "открепить из недавних"; info: "о приложении"; uninstall: "удалить"; remove: "убрать"; edit: "изменить"; voice: "изменить голосом"; share: "поделиться"
+      pin: "добавить на главный экран"; pinRecent: "закрепить в недавних"; unpinRecent: "открепить из недавних"; hideRecent: "скрыть из недавних"; unhideRecent: "показать в недавних"; info: "о приложении"; uninstall: "удалить"; remove: "убрать"; edit: "изменить"; voice: "изменить голосом"; share: "поделиться"
       forcestop: "остановить"; freeze: "заморозить"
       settings: "настройки"; turnOn: "включить"; pause: "приостановить"; installing: "установка…"; installLinux: "установить linux"; startLinux: "запустить linux"
       windows: "открытые окна"; copy: "копировать"; openUrl: "открыть url"; contacts: "контакты"; calendar: "календарь"; call: "позвонить"; installPkg: "установить"; findFiles: "найти файлы"
@@ -83,7 +83,7 @@ panel "app drawer" {
     ja {
       personal: "個人用"; work: "仕事用"; apps: "アプリ"; linux: "linux"; shortcuts: "ショートカット"; android: "android"
       workApps: "仕事用アプリ"; workPaused: "仕事用アプリは一時停止中"; linuxApps: "linux アプリ"; appStore: "アプリストア"
-      pin: "ホームに追加"; pinRecent: "最近に固定"; unpinRecent: "固定を解除"; info: "アプリ情報"; uninstall: "アンインストール"; remove: "削除"; edit: "編集"; voice: "音声で編集"; share: "共有"
+      pin: "ホームに追加"; pinRecent: "最近に固定"; unpinRecent: "固定を解除"; hideRecent: "最近から隠す"; unhideRecent: "最近に表示"; info: "アプリ情報"; uninstall: "アンインストール"; remove: "削除"; edit: "編集"; voice: "音声で編集"; share: "共有"
       forcestop: "強制停止"; freeze: "凍結"
       settings: "設定"; turnOn: "オンにする"; pause: "一時停止"; installing: "インストール中…"; installLinux: "linux をインストール"; startLinux: "linux を起動"
       windows: "開いているウィンドウ"; copy: "コピー"; openUrl: "url を開く"; contacts: "連絡先"; calendar: "カレンダー"; call: "発信"; installPkg: "インストール"; findFiles: "ファイルを検索"
@@ -93,7 +93,7 @@ panel "app drawer" {
     uk {
       personal: "особисті"; work: "робочі"; apps: "додатки"; linux: "linux"; shortcuts: "ярлики"; android: "android"
       workApps: "робочі додатки"; workPaused: "робочі додатки призупинено"; linuxApps: "додатки linux"; appStore: "магазин додатків"
-      pin: "додати на головний екран"; pinRecent: "закріпити в недавніх"; unpinRecent: "відкріпити з недавніх"; info: "про додаток"; uninstall: "видалити"; remove: "прибрати"; edit: "змінити"; voice: "змінити голосом"; share: "поділитися"
+      pin: "додати на головний екран"; pinRecent: "закріпити в недавніх"; unpinRecent: "відкріпити з недавніх"; hideRecent: "сховати з недавніх"; unhideRecent: "показати в недавніх"; info: "про додаток"; uninstall: "видалити"; remove: "прибрати"; edit: "змінити"; voice: "змінити голосом"; share: "поділитися"
       forcestop: "зупинити"; freeze: "заморозити"
       settings: "налаштування"; turnOn: "увімкнути"; pause: "призупинити"; installing: "встановлення…"; installLinux: "встановити linux"; startLinux: "запустити linux"
       windows: "відкриті вікна"; copy: "копіювати"; openUrl: "відкрити url"; contacts: "контакти"; calendar: "календар"; call: "дзвінок"; installPkg: "встановити"; findFiles: "знайти файли"
@@ -103,7 +103,7 @@ panel "app drawer" {
     fr {
       personal: "perso"; work: "pro"; apps: "applis"; linux: "linux"; shortcuts: "raccourcis"; android: "android"
       workApps: "applis pro"; workPaused: "applis pro en pause"; linuxApps: "applis linux"; appStore: "boutique d’applis"
-      pin: "ajouter à l’accueil"; pinRecent: "épingler aux récentes"; unpinRecent: "détacher des récentes"; info: "infos sur l’appli"; uninstall: "désinstaller"; remove: "retirer"; edit: "modifier"; voice: "modifier à la voix"; share: "partager"
+      pin: "ajouter à l’accueil"; pinRecent: "épingler aux récentes"; unpinRecent: "détacher des récentes"; hideRecent: "masquer des récentes"; unhideRecent: "afficher dans récentes"; info: "infos sur l’appli"; uninstall: "désinstaller"; remove: "retirer"; edit: "modifier"; voice: "modifier à la voix"; share: "partager"
       forcestop: "forcer l’arrêt"; freeze: "geler"
       settings: "paramètres"; turnOn: "activer"; pause: "mettre en pause"; installing: "installation…"; installLinux: "installer linux"; startLinux: "démarrer linux"
       windows: "fenêtres ouvertes"; copy: "copier"; openUrl: "ouvrir l’url"; contacts: "contacts"; calendar: "agenda"; call: "appeler"; installPkg: "installer"; findFiles: "chercher fichiers"
@@ -113,7 +113,7 @@ panel "app drawer" {
     tr {
       personal: "kişisel"; work: "iş"; apps: "uygulamalar"; linux: "linux"; shortcuts: "kısayollar"; android: "android"
       workApps: "iş uygulamaları"; workPaused: "iş uygulamaları duraklatıldı"; linuxApps: "linux uygulamaları"; appStore: "uygulama mağazası"
-      pin: "ana ekrana ekle"; pinRecent: "son kullanılanlara sabitle"; unpinRecent: "sabitlemeyi kaldır"; info: "uygulama bilgileri"; uninstall: "yüklemeyi kaldır"; remove: "kaldır"; edit: "düzenle"; voice: "sesle düzenle"; share: "paylaş"
+      pin: "ana ekrana ekle"; pinRecent: "son kullanılanlara sabitle"; unpinRecent: "sabitlemeyi kaldır"; hideRecent: "son kullanılanlardan gizle"; unhideRecent: "son kullanılanlarda göster"; info: "uygulama bilgileri"; uninstall: "yüklemeyi kaldır"; remove: "kaldır"; edit: "düzenle"; voice: "sesle düzenle"; share: "paylaş"
       forcestop: "durmaya zorla"; freeze: "dondur"
       settings: "ayarlar"; turnOn: "etkinleştir"; pause: "duraklat"; installing: "yükleniyor…"; installLinux: "linux’u yükle"; startLinux: "linux’u başlat"
       windows: "açık pencereler"; copy: "kopyala"; openUrl: "url aç"; contacts: "kişiler"; calendar: "takvim"; call: "ara"; installPkg: "yükle"; findFiles: "dosya bul"
@@ -124,7 +124,7 @@ panel "app drawer" {
     it {
       personal: "personali"; work: "lavoro"; apps: "app"; linux: "linux"; shortcuts: "scorciatoie"; android: "android"
       workApps: "app di lavoro"; workPaused: "app di lavoro in pausa"; linuxApps: "app linux"; appStore: "store delle app"
-      pin: "aggiungi alla schermata home"; pinRecent: "fissa nei recenti"; unpinRecent: "rimuovi dai recenti"; info: "informazioni app"; uninstall: "disinstalla"; remove: "rimuovi"; edit: "modifica"; voice: "modifica con la voce"; share: "condividi"
+      pin: "aggiungi alla schermata home"; pinRecent: "fissa nei recenti"; unpinRecent: "rimuovi dai recenti"; hideRecent: "nascondi dai recenti"; unhideRecent: "mostra nei recenti"; info: "informazioni app"; uninstall: "disinstalla"; remove: "rimuovi"; edit: "modifica"; voice: "modifica con la voce"; share: "condividi"
       forcestop: "termina"; freeze: "congela"
       settings: "impostazioni"; turnOn: "attiva"; pause: "metti in pausa"; installing: "installazione…"; installLinux: "installa linux"; startLinux: "avvia linux"
       windows: "finestre aperte"; copy: "copia"; openUrl: "apri url"; contacts: "contatti"; calendar: "calendario"; call: "chiama"; installPkg: "installa"; findFiles: "cerca file"
@@ -134,7 +134,7 @@ panel "app drawer" {
     vi {
       personal: "cá nhân"; work: "công việc"; apps: "ứng dụng"; linux: "linux"; shortcuts: "lối tắt"; android: "android"
       workApps: "ứng dụng công việc"; workPaused: "ứng dụng công việc đã tạm dừng"; linuxApps: "ứng dụng linux"; appStore: "cửa hàng ứng dụng"
-      pin: "thêm vào màn hình chính"; pinRecent: "ghim vào gần đây"; unpinRecent: "bỏ ghim gần đây"; info: "thông tin ứng dụng"; uninstall: "gỡ cài đặt"; remove: "gỡ"; edit: "chỉnh sửa"; voice: "chỉnh sửa bằng giọng nói"; share: "chia sẻ"
+      pin: "thêm vào màn hình chính"; pinRecent: "ghim vào gần đây"; unpinRecent: "bỏ ghim gần đây"; hideRecent: "ẩn khỏi gần đây"; unhideRecent: "hiện trong gần đây"; info: "thông tin ứng dụng"; uninstall: "gỡ cài đặt"; remove: "gỡ"; edit: "chỉnh sửa"; voice: "chỉnh sửa bằng giọng nói"; share: "chia sẻ"
       forcestop: "buộc dừng"; freeze: "đóng băng"
       settings: "cài đặt"; turnOn: "bật"; pause: "tạm dừng"; installing: "đang cài đặt…"; installLinux: "cài đặt linux"; startLinux: "khởi động linux"
       windows: "cửa sổ đang mở"; copy: "sao chép"; openUrl: "mở url"; contacts: "danh bạ"; calendar: "lịch"; call: "gọi"; installPkg: "cài đặt"; findFiles: "tìm tệp"
@@ -144,7 +144,7 @@ panel "app drawer" {
     ar {
       personal: "شخصي"; work: "العمل"; apps: "التطبيقات"; linux: "linux"; shortcuts: "الاختصارات"; android: "android"
       workApps: "تطبيقات العمل"; workPaused: "تطبيقات العمل متوقفة مؤقتا"; linuxApps: "تطبيقات linux"; appStore: "متجر التطبيقات"
-      pin: "إضافة إلى الشاشة الرئيسية"; pinRecent: "تثبيت في الأخيرة"; unpinRecent: "إلغاء التثبيت من الأخيرة"; info: "معلومات التطبيق"; uninstall: "إلغاء التثبيت"; remove: "إزالة"; edit: "تعديل"; voice: "تعديل بالصوت"; share: "مشاركة"
+      pin: "إضافة إلى الشاشة الرئيسية"; pinRecent: "تثبيت في الأخيرة"; unpinRecent: "إلغاء التثبيت من الأخيرة"; hideRecent: "إخفاء من الأخيرة"; unhideRecent: "إظهار في الأخيرة"; info: "معلومات التطبيق"; uninstall: "إلغاء التثبيت"; remove: "إزالة"; edit: "تعديل"; voice: "تعديل بالصوت"; share: "مشاركة"
       forcestop: "إيقاف إجباري"; freeze: "تجميد"
       settings: "الإعدادات"; turnOn: "تفعيل"; pause: "إيقاف مؤقت"; installing: "جارٍ التثبيت…"; installLinux: "تثبيت linux"; startLinux: "تشغيل linux"
       windows: "النوافذ المفتوحة"; copy: "نسخ"; openUrl: "فتح الرابط"; contacts: "جهات الاتصال"; calendar: "التقويم"; call: "اتصال"; installPkg: "تثبيت"; findFiles: "بحث في الملفات"
@@ -154,7 +154,7 @@ panel "app drawer" {
     fa {
       personal: "شخصی"; work: "کاری"; apps: "برنامه‌ها"; linux: "linux"; shortcuts: "میان‌برها"; android: "android"
       workApps: "برنامه‌های کاری"; workPaused: "برنامه‌های کاری در مکث"; linuxApps: "برنامه‌های linux"; appStore: "فروشگاه برنامه"
-      pin: "افزودن به صفحه اصلی"; pinRecent: "سنجاق به اخیرها"; unpinRecent: "برداشتن سنجاق"; info: "اطلاعات برنامه"; uninstall: "حذف نصب"; remove: "برداشتن"; edit: "ویرایش"; voice: "ویرایش با صدا"; share: "هم‌رسانی"
+      pin: "افزودن به صفحه اصلی"; pinRecent: "سنجاق به اخیرها"; unpinRecent: "برداشتن سنجاق"; hideRecent: "پنهان از اخیرها"; unhideRecent: "نمایش در اخیرها"; info: "اطلاعات برنامه"; uninstall: "حذف نصب"; remove: "برداشتن"; edit: "ویرایش"; voice: "ویرایش با صدا"; share: "هم‌رسانی"
       forcestop: "توقف اجباری"; freeze: "توقف دائم"
       settings: "تنظیمات"; turnOn: "روشن کردن"; pause: "مکث"; installing: "در حال نصب…"; installLinux: "نصب linux"; startLinux: "شروع linux"
       windows: "پنجره‌های باز"; copy: "کپی"; openUrl: "باز کردن لینک"; contacts: "مخاطبین"; calendar: "تقویم"; call: "تماس"; installPkg: "نصب"; findFiles: "جستجوی فایل"
@@ -176,8 +176,8 @@ panel "app drawer" {
   let cols = max(1, floor(((screenWidth ?? 400) - 24) / 76))
   let typed = trim(query)
   let searching = typed != ""
-  let mine = d.apps.filter(a => (tab == "work") == (a.profile == "work"))
-  let sections = tab == "work" ? [
+  let mine = searching ? [] : d.apps.filter(a => (tab == "work") == (a.profile == "work"))
+  let sections = searching ? [] : (tab == "work" ? [
       {id: "shortcuts", title: str.shortcuts, apps: mine.filter(a => a.kind == "shortcut")},
       {id: "work", title: d.work.paused ? str.workPaused : str.workApps, apps: mine.filter(a => a.kind == "android"), work: true}
     ] : [
@@ -185,16 +185,16 @@ panel "app drawer" {
       {id: "linux", title: str.linux, apps: mine.filter(a => a.kind == "linux"), linux: true},
       {id: "shortcuts", title: str.shortcuts, apps: mine.filter(a => a.kind == "shortcut")},
       {id: "android", title: str.android, apps: mine.filter(a => a.kind == "android")}
-    ]
-  let rows = flatten(sections.filter(s => len(s.apps) > 0 || s.work || (s.linux && !linux)).map(s => flatten([
+    ])
+  let rows = searching ? [] : flatten(sections.filter(s => len(s.apps) > 0 || s.work || (s.linux && !linux)).map(s => flatten([
       [{key: "h:" + s.id, title: s.linux && !linux ? str.linuxApps : s.title, work: s.work, offer: s.linux && !linux}],
       chunk(s.apps, cols).map((cells, r) => {key: s.id + ":" + r, cells: cells})
     ])))
   let hits = searching ? rank(d.apps, typed) : []
   let hitRows = chunk(hits, cols).map((cells, r) => {key: "q:" + r, start: r * cols, cells: cells})
   let winHits = searching ? take(rank(wins ?? [], typed), 3) : []
-  let setHits = searching && len(typed) >= 2 && st.available ? take(rank(st.items, typed), 4) : []
-  let contactHits = searching && len(typed) >= 2 && c.contactsGranted ? take(rank(take(c.contacts ?? [], 1000), typed), 3) : []
+  let setHits = searching && len(typed) >= 3 && st.available ? take(rank(st.items, typed), 4) : []
+  let contactHits = searching && len(typed) >= 3 && c.contactsGranted ? take(rank(take(c.contacts ?? [], 500), typed), 3) : []
   let calHits = searching && len(typed) >= 2 && cal.granted ? take((cal.events ?? []).filter(e => contains(lower(e.title), lower(typed)) || contains(lower(e.location), lower(typed))), 3) : []
   let pkgMatch = searching ? match(typed, "^(?:install|pkg)\\s+([A-Za-z0-9@._+-]+)$") : null
   let installPkg = pkgMatch != null ? pkgMatch[0] : ""

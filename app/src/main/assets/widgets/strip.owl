@@ -6,21 +6,21 @@ strip "recent apps" {
   meta { description: "The strip of recent apps above the prompt bar on home, with each app's long-press menu"; version: "1.0"; license: "MIT"; category: "system"; owl: 27 }
   // The long-press menu's entries, by appAction's words, in the phone's language where it has a set.
   strings {
-    en { pin: "add to home"; pinRecent: "pin to recents"; unpinRecent: "unpin from recents"; info: "app info"; forcestop: "force stop"; freeze: "freeze"; uninstall: "uninstall"; remove: "remove"; edit: "edit"; voice: "edit by voice"; share: "share" }
-    id { pin: "tambah ke layar utama"; pinRecent: "sematkan di terbaru"; unpinRecent: "lepas dari terbaru"; info: "info aplikasi"; forcestop: "paksa berhenti"; freeze: "bekukan"; uninstall: "uninstal"; remove: "hapus"; edit: "edit"; voice: "edit dengan suara"; share: "bagikan" }
-    es { pin: "agregar a inicio"; pinRecent: "fijar en recientes"; unpinRecent: "desfijar de recientes"; info: "info de la app"; forcestop: "forzar detención"; freeze: "congelar"; uninstall: "desinstalar"; remove: "quitar"; edit: "editar"; voice: "editar por voz"; share: "compartir" }
-    pt { pin: "adicionar à tela inicial"; pinRecent: "fixar nos recentes"; unpinRecent: "desafixar dos recentes"; info: "informações do app"; forcestop: "forçar parada"; freeze: "congelar"; uninstall: "desinstalar"; remove: "remover"; edit: "editar"; voice: "editar por voz"; share: "compartilhar" }
-    de { pin: "zum startbildschirm hinzufügen"; pinRecent: "in zuletzt anheften"; unpinRecent: "aus zuletzt lösen"; info: "app-info"; forcestop: "beenden erzwingen"; freeze: "einfrieren"; uninstall: "deinstallieren"; remove: "entfernen"; edit: "bearbeiten"; voice: "per sprache bearbeiten"; share: "teilen" }
-    zh { pin: "添加到主屏幕"; pinRecent: "固定到最近使用"; unpinRecent: "取消固定"; info: "应用信息"; forcestop: "强行停止"; freeze: "冻结"; uninstall: "卸载"; remove: "移除"; edit: "编辑"; voice: "语音编辑"; share: "分享" }
-    ru { pin: "добавить на главный экран"; pinRecent: "закрепить в недавних"; unpinRecent: "открепить из недавних"; info: "о приложении"; forcestop: "остановить"; freeze: "заморозить"; uninstall: "удалить"; remove: "убрать"; edit: "изменить"; voice: "изменить голосом"; share: "поделиться" }
-    ja { pin: "ホームに追加"; pinRecent: "最近に固定"; unpinRecent: "固定を解除"; info: "アプリ情報"; forcestop: "強制停止"; freeze: "凍結"; uninstall: "アンインストール"; remove: "削除"; edit: "編集"; voice: "音声で編集"; share: "共有" }
-    uk { pin: "додати на головний екран"; pinRecent: "закріпити в недавніх"; unpinRecent: "відкріпити з недавніх"; info: "про додаток"; forcestop: "зупинити"; freeze: "заморозити"; uninstall: "видалити"; remove: "прибрати"; edit: "змінити"; voice: "змінити голосом"; share: "поділитися" }
-    fr { pin: "ajouter à l’accueil"; pinRecent: "épingler aux récentes"; unpinRecent: "détacher des récentes"; info: "infos sur l’appli"; forcestop: "forcer l’arrêt"; freeze: "geler"; uninstall: "désinstaller"; remove: "retirer"; edit: "modifier"; voice: "modifier à la voix"; share: "partager" }
-    tr { pin: "ana ekrana ekle"; pinRecent: "son kullanılanlara sabitle"; unpinRecent: "sabitlemeyi kaldır"; info: "uygulama bilgileri"; forcestop: "durmaya zorla"; freeze: "dondur"; uninstall: "yüklemeyi kaldır"; remove: "kaldır"; edit: "düzenle"; voice: "sesle düzenle"; share: "paylaş" }
-    it { pin: "aggiungi alla schermata home"; pinRecent: "fissa nei recenti"; unpinRecent: "rimuovi dai recenti"; info: "informazioni app"; forcestop: "termina"; freeze: "congela"; uninstall: "disinstalla"; remove: "rimuovi"; edit: "modifica"; voice: "modifica con la voce"; share: "condividi" }
-    vi { pin: "thêm vào màn hình chính"; pinRecent: "ghim vào gần đây"; unpinRecent: "bỏ ghim gần đây"; info: "thông tin ứng dụng"; forcestop: "buộc dừng"; freeze: "đóng băng"; uninstall: "gỡ cài đặt"; remove: "gỡ"; edit: "chỉnh sửa"; voice: "chỉnh sửa bằng giọng nói"; share: "chia sẻ" }
-    ar { pin: "إضافة إلى الشاشة الرئيسية"; pinRecent: "تثبيت في الأخيرة"; unpinRecent: "إلغاء التثبيت من الأخيرة"; info: "معلومات التطبيق"; forcestop: "إيقاف إجباري"; freeze: "تجميد"; uninstall: "إلغاء التثبيت"; remove: "إزالة"; edit: "تعديل"; voice: "تعديل بالصوت"; share: "مشاركة" }
-    fa { pin: "افزودن به صفحه اصلی"; pinRecent: "سنجاق به اخیرها"; unpinRecent: "برداشتن سنجاق"; info: "اطلاعات برنامه"; forcestop: "توقف اجباری"; freeze: "توقف دائم"; uninstall: "حذف نصب"; remove: "برداشتن"; edit: "ویرایش"; voice: "ویرایش با صدا"; share: "هم‌رسانی" }
+    en { pin: "add to home"; pinRecent: "pin to recents"; unpinRecent: "unpin from recents"; hideRecent: "hide from recents"; unhideRecent: "show in recents"; info: "app info"; forcestop: "force stop"; freeze: "freeze"; uninstall: "uninstall"; remove: "remove"; edit: "edit"; voice: "edit by voice"; share: "share" }
+    id { pin: "tambah ke layar utama"; pinRecent: "sematkan di terbaru"; unpinRecent: "lepas dari terbaru"; hideRecent: "sembunyikan dari terbaru"; unhideRecent: "tampilkan di terbaru"; info: "info aplikasi"; forcestop: "paksa berhenti"; freeze: "bekukan"; uninstall: "uninstal"; remove: "hapus"; edit: "edit"; voice: "edit dengan suara"; share: "bagikan" }
+    es { pin: "agregar a inicio"; pinRecent: "fijar en recientes"; unpinRecent: "desfijar de recientes"; hideRecent: "ocultar de recientes"; unhideRecent: "mostrar en recientes"; info: "info de la app"; forcestop: "forzar detención"; freeze: "congelar"; uninstall: "desinstalar"; remove: "quitar"; edit: "editar"; voice: "editar por voz"; share: "compartir" }
+    pt { pin: "adicionar à tela inicial"; pinRecent: "fixar nos recentes"; unpinRecent: "desafixar dos recentes"; hideRecent: "ocultar dos recentes"; unhideRecent: "mostrar nos recentes"; info: "informações do app"; forcestop: "forçar parada"; freeze: "congelar"; uninstall: "desinstalar"; remove: "remover"; edit: "editar"; voice: "editar por voz"; share: "compartilhar" }
+    de { pin: "zum startbildschirm hinzufügen"; pinRecent: "in zuletzt anheften"; unpinRecent: "aus zuletzt lösen"; hideRecent: "aus zuletzt ausblenden"; unhideRecent: "in zuletzt anzeigen"; info: "app-info"; forcestop: "beenden erzwingen"; freeze: "einfrieren"; uninstall: "deinstallieren"; remove: "entfernen"; edit: "bearbeiten"; voice: "per sprache bearbeiten"; share: "teilen" }
+    zh { pin: "添加到主屏幕"; pinRecent: "固定到最近使用"; unpinRecent: "取消固定"; hideRecent: "从最近隐藏"; unhideRecent: "在最近显示"; info: "应用信息"; forcestop: "强行停止"; freeze: "冻结"; uninstall: "卸载"; remove: "移除"; edit: "编辑"; voice: "语音编辑"; share: "分享" }
+    ru { pin: "добавить на главный экран"; pinRecent: "закрепить в недавних"; unpinRecent: "открепить из недавних"; hideRecent: "скрыть из недавних"; unhideRecent: "показать в недавних"; info: "о приложении"; forcestop: "остановить"; freeze: "заморозить"; uninstall: "удалить"; remove: "убрать"; edit: "изменить"; voice: "изменить голосом"; share: "поделиться" }
+    ja { pin: "ホームに追加"; pinRecent: "最近に固定"; unpinRecent: "固定を解除"; hideRecent: "最近から隠す"; unhideRecent: "最近に表示"; info: "アプリ情報"; forcestop: "強制停止"; freeze: "凍結"; uninstall: "アンインストール"; remove: "削除"; edit: "編集"; voice: "音声で編集"; share: "共有" }
+    uk { pin: "додати на головний екран"; pinRecent: "закріпити в недавніх"; unpinRecent: "відкріпити з недавніх"; hideRecent: "сховати з недавніх"; unhideRecent: "показати в недавніх"; info: "про додаток"; forcestop: "зупинити"; freeze: "заморозити"; uninstall: "видалити"; remove: "прибрати"; edit: "змінити"; voice: "змінити голосом"; share: "поділитися" }
+    fr { pin: "ajouter à l’accueil"; pinRecent: "épingler aux récentes"; unpinRecent: "détacher des récentes"; hideRecent: "masquer des récentes"; unhideRecent: "afficher dans récentes"; info: "infos sur l’appli"; forcestop: "forcer l’arrêt"; freeze: "geler"; uninstall: "désinstaller"; remove: "retirer"; edit: "modifier"; voice: "modifier à la voix"; share: "partager" }
+    tr { pin: "ana ekrana ekle"; pinRecent: "son kullanılanlara sabitle"; unpinRecent: "sabitlemeyi kaldır"; hideRecent: "son kullanılanlardan gizle"; unhideRecent: "son kullanılanlarda göster"; info: "uygulama bilgileri"; forcestop: "durmaya zorla"; freeze: "dondur"; uninstall: "yüklemeyi kaldır"; remove: "kaldır"; edit: "düzenle"; voice: "sesle düzenle"; share: "paylaş" }
+    it { pin: "aggiungi alla schermata home"; pinRecent: "fissa nei recenti"; unpinRecent: "rimuovi dai recenti"; hideRecent: "nascondi dai recenti"; unhideRecent: "mostra nei recenti"; info: "informazioni app"; forcestop: "termina"; freeze: "congela"; uninstall: "disinstalla"; remove: "rimuovi"; edit: "modifica"; voice: "modifica con la voce"; share: "condividi" }
+    vi { pin: "thêm vào màn hình chính"; pinRecent: "ghim vào gần đây"; unpinRecent: "bỏ ghim gần đây"; hideRecent: "ẩn khỏi gần đây"; unhideRecent: "hiện trong gần đây"; info: "thông tin ứng dụng"; forcestop: "buộc dừng"; freeze: "đóng băng"; uninstall: "gỡ cài đặt"; remove: "gỡ"; edit: "chỉnh sửa"; voice: "chỉnh sửa bằng giọng nói"; share: "chia sẻ" }
+    ar { pin: "إضافة إلى الشاشة الرئيسية"; pinRecent: "تثبيت في الأخيرة"; unpinRecent: "إلغاء التثبيت من الأخيرة"; hideRecent: "إخفاء من الأخيرة"; unhideRecent: "إظهار في الأخيرة"; info: "معلومات التطبيق"; forcestop: "إيقاف إجباري"; freeze: "تجميد"; uninstall: "إلغاء التثبيت"; remove: "إزالة"; edit: "تعديل"; voice: "تعديل بالصوت"; share: "مشاركة" }
+    fa { pin: "افزودن به صفحه اصلی"; pinRecent: "سنجاق به اخیرها"; unpinRecent: "برداشتن سنجاق"; hideRecent: "پنهان از اخیرها"; unhideRecent: "نمایش در اخیرها"; info: "اطلاعات برنامه"; forcestop: "توقف اجباری"; freeze: "توقف دائم"; uninstall: "حذف نصب"; remove: "برداشتن"; edit: "ویرایش"; voice: "ویرایش با صدا"; share: "هم‌رسانی" }
   }
   // The recent apps, last opened first, and how home draws its apps: vertical beside the grid in landscape, monochrome
   // silhouettes, bare icons without a tile, and the tiles' outline color.
@@ -28,34 +28,40 @@ strip "recent apps" {
   // The app whose long-press menu is open, by key, and the shortcuts it offers: null while they load.
   state menu = ""
   state menuShortcuts = null
+  let sc = s.scale ?? 1
+  let barSize = round(56 * sc)
+  let cellSize = round(48 * sc)
+  let iconSize = round(40 * sc)
+  let monoSize = round(34 * sc)
+  let bareMono = round(30 * sc)
 
   // An app's icon as home draws it: its silhouette or its initials on a badge when home's apps are bare, so they read on
   // any wallpaper.
   component Icon(a) {
     if s.bare && (s.monochrome || !a.hasIcon) {
       Box {
-        size: 40
+        size: iconSize
         align: center
-        radius: 20 * corners
+        radius: (iconSize / 2) * corners
         background: surface
         if a.hasIcon {
-          Image { src: a.icon; size: 30; tint: accent; label: a.label }
+          Image { src: a.icon; size: bareMono; tint: accent; label: a.label }
         } else {
-          Text { text: a.initials; fontSize: 14; color: accent }
+          Text { text: a.initials; fontSize: round(14 * sc); color: accent }
         }
       }
     } else {
       if a.hasIcon {
-        Image { src: a.icon; size: s.monochrome ? 34 : 40; tint: s.monochrome ? accent : null; label: a.label }
+        Image { src: a.icon; size: s.monochrome ? monoSize : iconSize; tint: s.monochrome ? accent : null; label: a.label }
       } else {
-        Text { text: a.initials; fontSize: 16; color: accent }
+        Text { text: a.initials; fontSize: round(16 * sc); color: accent }
       }
     }
   }
 
   component Cell(a) {
     Box {
-      size: 48
+      size: cellSize
       align: center
       radius: 12 * corners
       clip: true
@@ -70,7 +76,7 @@ strip "recent apps" {
       }
       Icon { a: a }
       if a.pinned {
-        Box { width: 14; height: 2; radius: 1; background: accent; offset: [0, 22] }
+        Box { width: round(14 * sc); height: 2; radius: 1; background: accent; offset: [0, round(22 * sc)] }
       }
       Popup {
         visible: menu == a.key && menuShortcuts != null
@@ -101,12 +107,12 @@ strip "recent apps" {
 
   // Nothing opened yet: no strip, but its room stays, so home doesn't shift when the first app shows up.
   if len(s.apps) == 0 {
-    Spacer { size: 56 }
+    Spacer { size: barSize }
   } else {
     if s.vertical {
       // Beside the grid in landscape, scrolling down.
       Column {
-        width: 56
+        width: barSize
         fill: height
         scroll: true
         gap: 0
@@ -126,7 +132,7 @@ strip "recent apps" {
       // Above the bar, scrolling sideways.
       Row {
         fill: width
-        height: 56
+        height: barSize
         scroll: true
         gap: 0
         padding: [4, 0]

@@ -150,6 +150,8 @@ internal class AppHandlers(
     val freeze: (AndroidApp) -> Unit = {},
     val pinRecent: (AppHit) -> Unit = {},
     val unpinRecent: (AppHit) -> Unit = {},
+    val hideRecent: (AppHit) -> Unit = {},
+    val unhideRecent: (AppHit) -> Unit = {},
     val leave: () -> Unit = {},
 )
 
@@ -174,24 +176,27 @@ internal val AppHit.profileKind: String?
 internal fun AppHit.actionWords(
     voice: Boolean = true,
     pinnedRecent: Boolean = false,
+    hiddenRecent: Boolean = false,
 ): List<String> {
     val recentWord = if (pinnedRecent) "unpinRecent" else "pinRecent"
+    val hideWord = if (hiddenRecent) "unhideRecent" else "hideRecent"
     return when (this) {
-        is AppHit.Linux -> listOf("pin", recentWord)
-        is AppHit.Owl -> listOfNotNull("pin", recentWord, "edit", if (voice) "voice" else null, "share", "remove")
+        is AppHit.Linux -> listOf("pin", recentWord, hideWord)
+        is AppHit.Owl -> listOfNotNull("pin", recentWord, hideWord, "edit", if (voice) "voice" else null, "share", "remove")
         is AppHit.Android -> {
             val root = KernelSu.available()
             val self = app.component.packageName == "dev.omalauncher"
             listOfNotNull(
                 "pin",
                 recentWord,
+                hideWord,
                 "info",
                 if (root && !self) "forcestop" else null,
                 if (root && !self && !app.system) "freeze" else null,
                 if (app.system) null else "uninstall",
             )
         }
-        is AppHit.Shortcut -> listOf("pin", recentWord, "remove")
+        is AppHit.Shortcut -> listOf("pin", recentWord, hideWord, "remove")
     }
 }
 
@@ -200,12 +205,15 @@ internal fun AppHit.act(
     word: String,
     handlers: AppHandlers,
     pinnedRecent: Boolean = false,
+    hiddenRecent: Boolean = false,
 ) {
-    if (word !in actionWords(pinnedRecent = pinnedRecent)) return
+    if (word !in actionWords(pinnedRecent = pinnedRecent, hiddenRecent = hiddenRecent)) return
     when (word) {
         "pin" -> handlers.pin(this)
         "pinRecent" -> handlers.pinRecent(this)
         "unpinRecent" -> handlers.unpinRecent(this)
+        "hideRecent" -> handlers.hideRecent(this)
+        "unhideRecent" -> handlers.unhideRecent(this)
         "info" -> (this as? AppHit.Android)?.let { handlers.info(it.app) }
         "forcestop" -> (this as? AppHit.Android)?.let { handlers.forceStop(it.app) }
         "freeze" -> (this as? AppHit.Android)?.let { handlers.freeze(it.app) }
@@ -268,7 +276,7 @@ internal fun stripRoom(
     vertical: Boolean,
 ): Dp {
     val px = if (vertical) runtime.widgets.stripWidthPx else runtime.widgets.stripHeightPx
-    return if (px >= 0) with(LocalDensity.current) { px.toDp() } else RecentStripHeight
+    return if (px >= 0) with(LocalDensity.current) { px.toDp() } else RecentStripHeight * LauncherStyle.recentsSize
 }
 
 @Composable
@@ -313,17 +321,22 @@ internal fun RecentStrip(
                 true
             }
         }
+    val widthFraction = LauncherStyle.recentsWidth
     key(runtime.usage.settled) {
-        WidgetStrip(
-            inst,
-            vertical,
+        val stripMod =
             modifier
-                .then(if (vertical) Modifier.fillMaxHeight() else Modifier.padding(horizontal = EdgeGap).fillMaxWidth())
+                .then(if (vertical) Modifier.fillMaxHeight(widthFraction) else Modifier.padding(horizontal = EdgeGap).fillMaxWidth(widthFraction))
                 .then(if (vertical) Modifier.widthIn(max = stripMax(true)) else Modifier.heightIn(max = stripMax(false)))
                 .clipToBounds()
                 .onSizeChanged { widgets.stripMeasured(vertical, if (vertical) it.width else it.height) }
-                .then(keys),
-        )
+                .then(keys)
+        if (!vertical && widthFraction < 0.999f) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                WidgetStrip(inst, false, stripMod)
+            }
+        } else {
+            WidgetStrip(inst, vertical, stripMod)
+        }
     }
 }
 

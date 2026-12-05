@@ -131,6 +131,18 @@ object LauncherStyle {
 
     val barSearchActions get() = style[Style.BAR_SEARCH_ACTIONS]
 
+    val barAtTop get() = style[Style.BAR_POSITION] == "top"
+
+    val barAboveRecents get() = style[Style.BAR_ORDER] == "bar-above"
+
+    val barHeight get() = style[Style.BAR_HEIGHT].dp
+
+    val barWidth get() = style[Style.BAR_WIDTH].toFloat()
+
+    val recentsSize get() = style[Style.RECENTS_SIZE].toFloat()
+
+    val recentsWidth get() = style[Style.RECENTS_WIDTH].toFloat()
+
     val drawerKeyboard get() = style[Style.DRAWER_KEYBOARD]
 
     val bareAppIcons get() = !style[Style.APP_TILES]

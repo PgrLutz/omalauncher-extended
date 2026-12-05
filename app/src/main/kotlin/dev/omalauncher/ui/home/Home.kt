@@ -84,6 +84,8 @@ import androidx.compose.ui.res.stringResource
 import dev.omalauncher.AddWidgetActivity
 import dev.omalauncher.R
 import dev.omalauncher.Runtime
+import dev.omalauncher.apps.androidAppKey
+import dev.omalauncher.apps.androidShortcutKey
 import dev.omalauncher.widgets.AndroidWidget
 import dev.omalauncher.linux.LinuxState
 import androidx.compose.foundation.layout.Arrangement
@@ -318,7 +320,7 @@ fun HomeScreen(
     val focusManager = LocalFocusManager.current
     val turned = homeTurned()
     val sideRoom = sideWidth(runtime)
-    val barRoom = with(density) { state.barHeight.takeIf { it > 0 }?.toDp() ?: (PromptBarHeight + HomeGap + EdgeGap) }
+    val barRoom = with(density) { state.barHeight.takeIf { it > 0 }?.toDp() ?: (LauncherStyle.barHeight + HomeGap + EdgeGap) }
     LaunchedEffect(extraKeys) { if (!extraKeys) terminals.extraKeys = null }
     Box(
         modifier
@@ -369,13 +371,17 @@ fun HomeScreen(
         @OptIn(ExperimentalLayoutApi::class)
         val bars = (if (LauncherStyle.style[Style.STATUS_BAR_SHOWN]) WindowInsets.systemBarsIgnoringVisibility else WindowInsets.systemBars).union(WindowInsets.displayCutout)
         val direction = LocalLayoutDirection.current
+        val barAtTop = LauncherStyle.barAtTop
+        val stripDp = if (LauncherStyle.recentApps && side == null) stripRoom(runtime, vertical = false) else 0.dp
         val keepClear =
             with(density) {
+                val topExtra = if (side == null && barAtTop) barRoom.roundToPx() + stripDp.roundToPx() else 0
+                val bottomExtra = if (side == null && !barAtTop) barRoom.roundToPx() else 0
                 GridPad(
                     left = bars.getLeft(density, direction) + if (side == HomeSide.Left) sideRoom.roundToPx() else 0,
-                    top = bars.getTop(density),
+                    top = bars.getTop(density) + topExtra,
                     right = bars.getRight(density, direction) + if (side == HomeSide.Right) sideRoom.roundToPx() else 0,
-                    bottom = bars.getBottom(density) + if (side != null) 0 else barRoom.roundToPx(),
+                    bottom = bars.getBottom(density) + bottomExtra,
                 )
             }
         LeftToRight {
@@ -447,13 +453,27 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        if (item is Shortcut) {
+                            shortcutUsageKey(runtime, item)?.let { uKey ->
+                                val pinnedRec = runtime.usage.isPinned(uKey)
+                                val hiddenRec = runtime.usage.isHidden(uKey)
+                                EditAction(stringResource(if (pinnedRec) R.string.home_unpin_recent else R.string.home_pin_recent)) {
+                                    state.editing = null
+                                    if (pinnedRec) runtime.usage.unpinRecent(uKey) else runtime.usage.pinRecent(uKey)
+                                }
+                                EditAction(stringResource(if (hiddenRec) R.string.home_unhide_recent else R.string.home_hide_recent)) {
+                                    state.editing = null
+                                    if (hiddenRec) runtime.usage.unhideRecent(uKey) else runtime.usage.hideRecent(uKey)
+                                }
+                            }
+                        }
                         EditAction(stringResource(R.string.home_remove), Palette.red) { remove(item) }
                     }
                 } }
             },
             // Compose skips a function of its own when its tile didn't change; a lambda's body here would run for every tile.
             render = { item, placed, selected -> HomeTile(item, placed, selected, runtime, state, arrange, turned, linuxState) },
-            room = if (LauncherStyle.recentApps && side == null) stripRoom(runtime, vertical = false) else 0.dp,
+            room = if (!barAtTop) stripDp else 0.dp,
             turned = turned,
             side = side,
             per = per,
@@ -563,6 +583,20 @@ private fun PageInvite(
 @Composable
 internal fun createWithLabel(agent: String?): String =
     agent?.let { stringResource(R.string.home_create_with, it.lowercase()) } ?: stringResource(R.string.home_create_with_an_agent)
+
+private fun shortcutUsageKey(
+    runtime: Runtime,
+    shortcut: Shortcut,
+): String? =
+    when {
+        shortcut.linux != null -> "l:${shortcut.linux.id}"
+        shortcut.owl != null -> "o:${shortcut.owl}"
+        shortcut.androidShortcut != null -> "s:${androidShortcutKey(shortcut.androidShortcut, shortcut.profile)}"
+        shortcut.component != null ->
+            runtime.androidApps.pinned(shortcut.component, shortcut.profile)?.let { "a:${it.key}" }
+                ?: "a:${androidAppKey(shortcut.component, shortcut.profile)}"
+        else -> null
+    }
 
 internal fun pagerPages(
     pages: List<Int>,

@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -107,6 +108,7 @@ internal fun PromptBar(
     runtime: Runtime,
     state: LauncherState,
     modifier: Modifier = Modifier,
+    stripAtOuterEdge: Boolean = false,
 ) {
     val context = LocalContext.current
     val speech = remember { Speech(context.applicationContext) }
@@ -245,6 +247,21 @@ internal fun PromptBar(
     var frame by remember { mutableIntStateOf(0) }
     val gap = with(LocalDensity.current) { HomeGap.roundToPx() }
     val edge = with(LocalDensity.current) { EdgeGap.roundToPx() }
+    val barHeight = LauncherStyle.barHeight
+    val barWidth = LauncherStyle.barWidth
+    val barAtTop = LauncherStyle.barAtTop
+    val topPad =
+        when {
+            barAtTop && !stripAtOuterEdge -> EdgeGap
+            barAtTop || !stripAtOuterEdge -> HomeGap
+            else -> 0.dp
+        }
+    val bottomPad =
+        when {
+            !barAtTop && !stripAtOuterEdge -> EdgeGap
+            !barAtTop || !stripAtOuterEdge -> HomeGap
+            else -> 0.dp
+        }
     LaunchedEffect(frame, panelShown, gap, edge) { if (frame > 0 && !panelShown) state.barHeight = frame + gap + edge }
     Column(
         modifier
@@ -256,7 +273,7 @@ internal fun PromptBar(
                     focus.requestFocus()
                     keyboard?.show()
                 }
-            }.padding(start = EdgeGap, top = HomeGap, end = EdgeGap, bottom = EdgeGap),
+            }.padding(start = EdgeGap, top = topPad, end = EdgeGap, bottom = bottomPad),
     ) {
         speech.error?.takeIf { !listening }?.let {
             BasicText(
@@ -271,11 +288,11 @@ internal fun PromptBar(
                 style = Mono.copy(color = Palette.red, fontSize = TextSize.Small),
             )
         }
-        Box(Modifier.onSizeChanged { frame = it.height }) {
+        Box(Modifier.fillMaxWidth(barWidth).align(Alignment.CenterHorizontally).onSizeChanged { frame = it.height }) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = PromptBarHeight)
+                    .heightIn(min = barHeight)
                     .tile(listening || focused)
                     .padding(start = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -353,29 +370,32 @@ internal fun PromptBar(
                 }
                 if (LauncherStyle.barSearchActions && text.isEmpty() && !listening) {
                     QuickSearchButton(
+                        height = barHeight,
                         onClick = {
-                            state.closeNow()
                             SearchIntents.openGoogleQsb(context)
+                            state.closeNow()
                         },
                         onLongClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            state.closeNow()
                             SearchIntents.openGoogleAi(context)
+                            state.closeNow()
                         },
                     ) { GoogleSearchIcon(Palette.muted) }
                     QuickSearchButton(
+                        height = barHeight,
                         onClick = {
-                            state.closeNow()
                             SearchIntents.openGoogleLens(context)
+                            state.closeNow()
                         },
                         onLongClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            state.closeNow()
                             SearchIntents.openSongSearch(context)
+                            state.closeNow()
                         },
                     ) { LensIcon(Palette.muted) }
                 }
                 MicButton(
+                    height = barHeight,
                     listening = listening,
                     voice = opensVoice,
                     onTap = { if (speech.listening) speech.stop() else tapMic() },
@@ -405,6 +425,7 @@ private const val HOLD_MILLIS = 250L
 
 @Composable
 private fun QuickSearchButton(
+    height: Dp,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     icon: @Composable () -> Unit,
@@ -412,7 +433,7 @@ private fun QuickSearchButton(
     Box(
         Modifier
             .width(38.dp)
-            .height(PromptBarHeight)
+            .height(height)
             .keyActivated(onClick, onLongClick, ring = true)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
@@ -459,6 +480,7 @@ private fun LensIcon(color: Color) {
 
 @Composable
 private fun MicButton(
+    height: Dp,
     listening: Boolean,
     voice: Boolean,
     onTap: () -> Unit,
@@ -472,7 +494,7 @@ private fun MicButton(
     val cancel by rememberUpdatedState(onCancel)
     Box(
         Modifier
-            .size(PromptBarHeight)
+            .size(height)
             .background(if (listening) Palette.red else Color.Transparent)
             .keyActivated({ tap() }, null, ring = true)
             .pointerInput(Unit) {
@@ -620,10 +642,15 @@ private class AboveAnchor(
         windowSize: IntSize,
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
-    ) = IntOffset(
-        (if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left else anchorBounds.right - popupContentSize.width).coerceAtMost(windowSize.width - popupContentSize.width).coerceAtLeast(0),
-        (anchorBounds.top - popupContentSize.height - gap).coerceAtLeast(0),
-    )
+    ): IntOffset {
+        val up = anchorBounds.top - popupContentSize.height - gap
+        val down = anchorBounds.bottom + gap
+        val y = if (up >= 0 || down + popupContentSize.height > windowSize.height) up else down
+        return IntOffset(
+            (if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left else anchorBounds.right - popupContentSize.width).coerceAtMost(windowSize.width - popupContentSize.width).coerceAtLeast(0),
+            y.coerceAtMost(windowSize.height - popupContentSize.height).coerceAtLeast(0),
+        )
+    }
 }
 
 /** Asking means package manager calls; a recognizer may have been installed or picked meanwhile. */

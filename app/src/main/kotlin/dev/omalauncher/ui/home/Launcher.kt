@@ -222,6 +222,8 @@ private fun DesktopScreen(
                 },
                 pinRecent = { runtime.usage.pinRecent(it.key) },
                 unpinRecent = { runtime.usage.unpinRecent(it.key) },
+                hideRecent = { runtime.usage.hideRecent(it.key) },
+                unhideRecent = { runtime.usage.unhideRecent(it.key) },
             )
         }
 
@@ -265,6 +267,52 @@ private fun DesktopScreen(
             }
         }
     } else {
+        val barAtTop = LauncherStyle.barAtTop
+        val barAboveRecents = LauncherStyle.barAboveRecents
+        val stripAtOuterEdge = LauncherStyle.recentApps && !drawerOpen && (barAtTop != barAboveRecents)
+        val showBars = !runtime.terminals.typing || runtime.terminals.keyboardLeaving
+        val barsBlock: @Composable () -> Unit = {
+            if (showBars) {
+                Column(Modifier.graphicsLayer { if (!panelShown) translationX = state.barShift() * size.width }) {
+                    CompositionLocalProvider(LocalBackdrop provides backdrop) {
+                        val strip: @Composable () -> Unit = {
+                            // Compose's focus search doesn't go between the strip and home's tiles.
+                            if (LauncherStyle.recentApps && !drawerOpen) {
+                                RecentStrip(
+                                    runtime,
+                                    Modifier
+                                        .leavesWith(state, upward = barAtTop)
+                                        .padding(
+                                            top = if (stripAtOuterEdge && barAtTop) EdgeGap else 0.dp,
+                                            bottom = if (stripAtOuterEdge && !barAtTop) EdgeGap else 0.dp,
+                                        )
+                                        .homeSwipe(runtime, state, enabled = !locked)
+                                        .lockedTaps(locked)
+                                        .focusRequester(state.stripEntry)
+                                        .focusGroup(),
+                                    home = state.homeEntry,
+                                )
+                            }
+                        }
+                        val bar: @Composable () -> Unit = {
+                            PromptBar(
+                                runtime,
+                                state,
+                                modifier = Modifier.homeSwipe(runtime, state, enabled = !locked).lockedTaps(locked),
+                                stripAtOuterEdge = stripAtOuterEdge,
+                            )
+                        }
+                        if (barAboveRecents) {
+                            bar()
+                            strip()
+                        } else {
+                            strip()
+                            bar()
+                        }
+                    }
+                }
+            }
+        }
         Column(
             Modifier
                 .fillMaxSize()
@@ -272,6 +320,7 @@ private fun DesktopScreen(
                 .imePadding()
                 .then(if (side != null) Modifier.wrapContentWidth().widthIn(max = ReadingWidth) else Modifier),
         ) {
+            if (barAtTop) barsBlock()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val slide =
                     Modifier.graphicsLayer {
@@ -279,7 +328,7 @@ private fun DesktopScreen(
                         alpha = progress.coerceAtMost(1f)
                         // ModulateAlpha took a Galaxy Tab A8's slide from 40 ms a frame to 21.
                         compositingStrategy = CompositingStrategy.ModulateAlpha
-                        translationY = (1f - progress) * size.height * 0.6f
+                        translationY = if (barAtTop) (progress - 1f) * size.height * 0.4f else (1f - progress) * size.height * 0.6f
                     }
                 val release = remember(state) { { state.promptRequest = PromptRequest.Release } }
                 // Composing and measuring the drawer's list on each opening held a Galaxy Tab A8's first frame for 120-220 ms.
@@ -293,26 +342,7 @@ private fun DesktopScreen(
                     }
                 }
             }
-            if (!runtime.terminals.typing || runtime.terminals.keyboardLeaving) {
-                Column(Modifier.graphicsLayer { if (!panelShown) translationX = state.barShift() * size.width }) {
-                    CompositionLocalProvider(LocalBackdrop provides backdrop) {
-                        // Compose's focus search doesn't go between the strip and home's tiles.
-                        if (LauncherStyle.recentApps && !drawerOpen) {
-                            RecentStrip(
-                                runtime,
-                                Modifier
-                                    .leavesWith(state)
-                                    .homeSwipe(runtime, state, enabled = !locked)
-                                    .lockedTaps(locked)
-                                    .focusRequester(state.stripEntry)
-                                    .focusGroup(),
-                                home = state.homeEntry,
-                            )
-                        }
-                        PromptBar(runtime, state, modifier = Modifier.homeSwipe(runtime, state, enabled = !locked).lockedTaps(locked))
-                    }
-                }
-            }
+            if (!barAtTop) barsBlock()
         }
     }
 
@@ -457,13 +487,16 @@ private fun Modifier.placedWhile(shown: () -> Boolean): Modifier {
     }
 }
 
-private fun Modifier.leavesWith(state: LauncherState): Modifier =
+private fun Modifier.leavesWith(
+    state: LauncherState,
+    upward: Boolean = false,
+): Modifier =
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         val height = if (state.drawer.value > 0.01f) 0 else placeable.height
-        layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
+        layout(placeable.width, height) { placeable.place(0, if (upward) 0 else height - placeable.height) }
     }.graphicsLayer {
         val out = (state.drawer.value * 2f).coerceIn(0f, 1f)
         alpha = 1f - out
-        translationY = out * size.height
+        translationY = (if (upward) -out else out) * size.height
     }

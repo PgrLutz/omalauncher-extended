@@ -29,9 +29,10 @@ class AppActionsTest {
     )
 
     @Test fun voiceBesideEditOnlyWhenVoiceCanTalk() {
-        assertEquals(listOf("pin", "pinRecent", "edit", "voice", "share", "remove"), hit.actionWords(voice = true))
-        assertEquals(listOf("pin", "pinRecent", "edit", "share", "remove"), hit.actionWords(voice = false))
-        assertEquals(listOf("pin", "unpinRecent", "edit", "share", "remove"), hit.actionWords(voice = false, pinnedRecent = true))
+        assertEquals(listOf("pin", "pinRecent", "hideRecent", "edit", "voice", "share", "remove"), hit.actionWords(voice = true))
+        assertEquals(listOf("pin", "pinRecent", "hideRecent", "edit", "share", "remove"), hit.actionWords(voice = false))
+        assertEquals(listOf("pin", "unpinRecent", "hideRecent", "edit", "share", "remove"), hit.actionWords(voice = false, pinnedRecent = true))
+        assertEquals(listOf("pin", "pinRecent", "unhideRecent", "edit", "share", "remove"), hit.actionWords(voice = false, hiddenRecent = true))
     }
 
     @Test fun voiceOpensVoiceOnTheFile() {

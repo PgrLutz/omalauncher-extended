@@ -6,6 +6,10 @@
     <!-- Beside edit on a selected tile and in the drawer's long-press menu: Voice, to say what to change. -->
     <string name="home_edit_by_voice">edit by voice</string>
     <string name="home_share">share</string>
+    <string name="home_pin_recent">pin recent</string>
+    <string name="home_unpin_recent">unpin recent</string>
+    <string name="home_hide_recent">hide recent</string>
+    <string name="home_unhide_recent">show recent</string>
     <string name="home_remove">remove</string>
 
     <!-- %1$s is a coding agent's name in lower case, like "claude code". -->

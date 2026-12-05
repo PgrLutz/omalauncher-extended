@@ -177,8 +177,17 @@ fun StyleScreen(
             Flag(R.string.style_drawer_labels, R.string.style_shown, R.string.style_hidden, style, Style.ICON_DRAWER_LABELS)
             Flag(R.string.style_home_apps, R.string.style_boxed, R.string.style_icon_only, style, Style.APP_TILES)
             Flag(R.string.style_recent_apps, R.string.style_shown, R.string.style_hidden, style, Style.RECENT_APPS)
-            if (style.style[Style.RECENT_APPS]) BarFileOption(runtime, onAgent, STRIP_TEXTS)
+            if (style.style[Style.RECENT_APPS]) {
+                BarFileOption(runtime, onAgent, STRIP_TEXTS)
+                NumberSlider(R.string.style_recents_size, style, Style.RECENTS_SIZE)
+                NumberSlider(R.string.style_recents_width, style, Style.RECENTS_WIDTH)
+                HiddenRecentsOption(runtime)
+            }
             Flag(R.string.style_bar_search, R.string.style_shown, R.string.style_hidden, style, Style.BAR_SEARCH_ACTIONS)
+            BarPositionOption(style)
+            BarOrderOption(style)
+            NumberSlider(R.string.style_bar_height, style, Style.BAR_HEIGHT)
+            NumberSlider(R.string.style_bar_width, style, Style.BAR_WIDTH)
             Flag(R.string.style_drawer_keyboard, R.string.style_shown, R.string.style_hidden, style, Style.DRAWER_KEYBOARD)
             Flag(R.string.style_empty_page_left, R.string.style_shown, R.string.style_hidden, style, Style.EMPTY_PAGE_LEFT)
             Flag(R.string.style_empty_page_right, R.string.style_shown, R.string.style_hidden, style, Style.EMPTY_PAGE_RIGHT)
@@ -996,6 +1005,37 @@ private fun NumberOption(
     val value = style.style[setting]
     StyleOption(label, presets.map { stringResource(it.first) }, presets.indexOfFirst { it.second == value }, Toml.format(value) + unit) { i ->
         style.update { it.with(setting, presets[i].second) }
+    }
+}
+
+@Composable
+private fun BarPositionOption(style: StyleStore) {
+    val keys = listOf("bottom", "top")
+    val labels = listOf(stringResource(R.string.style_position_bottom), stringResource(R.string.style_position_top))
+    val current = style.style[Style.BAR_POSITION]
+    StyleOption(R.string.style_bar_position, labels, keys.indexOf(current), current) { i ->
+        style.update { it.with(Style.BAR_POSITION, keys[i]) }
+    }
+}
+
+@Composable
+private fun BarOrderOption(style: StyleStore) {
+    val keys = listOf("recents-above", "bar-above")
+    val labels = listOf(stringResource(R.string.style_order_recents_above), stringResource(R.string.style_order_bar_above))
+    val current = style.style[Style.BAR_ORDER]
+    StyleOption(R.string.style_bar_order, labels, keys.indexOf(current), current) { i ->
+        style.update { it.with(Style.BAR_ORDER, keys[i]) }
+    }
+}
+
+@Composable
+private fun HiddenRecentsOption(runtime: Runtime) {
+    val count = runtime.usage.hidden.size
+    if (count == 0) return
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        OptionLabel(stringResource(R.string.style_hidden_recents))
+        BasicText(stringResource(R.string.style_hidden_recents_count, count), Modifier.weight(1f), style = Mono.copy(color = Palette.muted))
+        BracketAction(stringResource(R.string.style_show_all), Palette.accent) { runtime.usage.clearHiddenRecent() }
     }
 }
 

@@ -552,6 +552,7 @@ class WidgetServices(
     ): Value {
         val dot = hit.hasDot
         val pinned = runtime.usage.isPinned(hit.key)
+        val hidden = runtime.usage.isHidden(hit.key)
         return Obj(
             mapOf(
                 "key" to Str(hit.key),
@@ -560,6 +561,7 @@ class WidgetServices(
                 "label" to Str(if (dot) context.getString(R.string.home_app_has_notifications, hit.spoken) else hit.spoken),
                 "dot" to bool(dot),
                 "pinned" to bool(pinned),
+                "hidden" to bool(hidden),
                 "icon" to Str((if (mono) "mask:" else "color:") + hit.key),
                 "mask" to Str("mask:" + hit.key),
                 "profile" to (hit.profileKind?.let(::Str) ?: Null),
@@ -567,7 +569,7 @@ class WidgetServices(
                 "paused" to bool(hit.paused(runtime)),
                 "hasIcon" to bool(appIconOf(runtime, hit.key, mono) != null),
                 "initials" to Str(initials(hit.label)),
-                "actions" to Lst(hit.actionWords(voice = voice, pinnedRecent = pinned).map(::Str)),
+                "actions" to Lst(hit.actionWords(voice = voice, pinnedRecent = pinned, hiddenRecent = hidden).map(::Str)),
                 "score" to Num(Math.round(runtime.usage.score(hit.key) * 10.0) / 10.0),
                 "last" to (runtime.usage.last(hit.key)?.let { Num((it / 1000).toDouble()) } ?: Null),
             ),
@@ -584,6 +586,7 @@ class WidgetServices(
                 "vertical" to bool(runtime.widgets.stripVertical),
                 "monochrome" to bool(mono),
                 "bare" to bool(LauncherStyle.bareAppIcons),
+                "scale" to Num(LauncherStyle.recentsSize.toDouble()),
                 "border" to Col(null, LauncherStyle.tileBorder.toArgb()),
             ),
         )
@@ -693,7 +696,7 @@ class WidgetServices(
                 panels.open(arg, media.playingPackage())
                 if (arg.startsWith("search:")) appHandlers?.leave?.invoke()
             }
-            "search" -> if (SearchIntents.open(context, arg, args.getOrNull(1)?.toString().orEmpty())) appHandlers?.leave?.invoke()
+            "search" -> if (SearchIntents.open(view?.context ?: context, arg, args.getOrNull(1)?.toString().orEmpty())) appHandlers?.leave?.invoke()
             "androidApp" -> openAndroidApp(arg)
             "copy" -> copy(arg)
             "notify" -> notify(arg, args.getOrNull(1).textOrNull())
@@ -996,7 +999,7 @@ class WidgetServices(
             if (word == "pin") menu.pin(s)
             return
         }
-        hitOf(key)?.let { hit -> hit.act(word, handlers, pinnedRecent = runtime.usage.isPinned(hit.key)) }
+        hitOf(key)?.let { hit -> hit.act(word, handlers, pinnedRecent = runtime.usage.isPinned(hit.key), hiddenRecent = runtime.usage.isHidden(hit.key)) }
     }
 
     private fun linuxWord(state: LinuxState) =

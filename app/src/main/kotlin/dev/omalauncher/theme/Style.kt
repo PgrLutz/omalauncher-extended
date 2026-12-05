@@ -205,6 +205,14 @@ class Style(
         val ICON_DRAWER_LABELS = Setting.Flag("icons.drawer-labels", true, "Show app names under icons in the app drawer.")
 
         val BAR_SEARCH_ACTIONS = Setting.Flag("bar.search-actions", true, "Show quick Pixel Search and Google Lens buttons in the bottom prompt bar when the input is empty.")
+        val BAR_POSITION = Setting.Text("bar.position", "bottom", "Where the search bar and recents strip sit on home: \"bottom\" or \"top\".")
+        val BAR_ORDER = Setting.Text("bar.order", "recents-above", "Order of recents and search bar: \"recents-above\" or \"bar-above\".")
+        val BAR_HEIGHT = Setting.Number("bar.height", 48.0, 36.0..72.0, "Height of the search bar in dp (36 to 72; default 48).")
+        val BAR_WIDTH = Setting.Number("bar.width", 1.0, 0.5..1.0, "Width of the search bar as a fraction of the screen (0.5 to 1.0).")
+
+        val RECENTS_SIZE = Setting.Number("recents.size", 1.0, 0.7..1.4, "Scale of the recents strip icons and height (0.7 smaller to 1.4 larger).")
+        val RECENTS_WIDTH = Setting.Number("recents.width", 1.0, 0.5..1.0, "Width of the recents strip as a fraction of the screen (0.5 to 1.0).")
+
         val DRAWER_KEYBOARD = Setting.Flag("drawer.keyboard", true, "Open the soft keyboard automatically when swiping up to the app drawer; false waits until you tap the bar.")
 
         val CORNER_SCALE = Setting.Number("corners.scale", 0.0, 0.0..2.0, "Multiplies every frame's corner radius: 0 square (Omarchy), 0.5 soft, 1 round like stock Android.")
@@ -316,7 +324,7 @@ object StyleFile {
     val ALL: List<Setting<*>> =
         with(Style) {
             listOf(THEME, BACKGROUND, FONT, APP_TILES, RECENT_APPS, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
-                listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, DRAWER_ICONS, ICON_PACK, ICON_SHAPE, ICON_SIZE, ICON_BACKDROP, ICON_GRAYSCALE, ICON_TINT, ICON_HOME_LABELS, ICON_DRAWER_LABELS, BAR_SEARCH_ACTIONS, DRAWER_KEYBOARD, CORNER_SCALE) +
+                listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, DRAWER_ICONS, ICON_PACK, ICON_SHAPE, ICON_SIZE, ICON_BACKDROP, ICON_GRAYSCALE, ICON_TINT, ICON_HOME_LABELS, ICON_DRAWER_LABELS, BAR_SEARCH_ACTIONS, BAR_POSITION, BAR_ORDER, BAR_HEIGHT, BAR_WIDTH, RECENTS_SIZE, RECENTS_WIDTH, DRAWER_KEYBOARD, CORNER_SCALE) +
                 listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT, SNAPSHOT_BEFORE_UPDATE, SNAPSHOT_KEEP, SNAPSHOT_HOME, AGENT_STATUS)
         }
 
