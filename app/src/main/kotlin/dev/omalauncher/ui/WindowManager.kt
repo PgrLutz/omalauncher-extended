@@ -32,6 +32,10 @@ class WindowManager : WindowManagerHooks {
 
     var release: (XdgToplevel) -> Unit = {}
 
+    var claimDesktop: (XdgToplevel) -> Boolean = { false }
+
+    var releaseDesktop: (XdgToplevel) -> Unit = {}
+
     var created: (XdgToplevel) -> Unit = {}
 
     var focusGained: (XdgToplevel) -> Unit = {}
@@ -58,7 +62,7 @@ class WindowManager : WindowManagerHooks {
     override fun toplevelCreated(toplevel: XdgToplevel) {
         main.post {
             created(toplevel)
-            if (claim(toplevel)) {
+            if (claimDesktop(toplevel) || claim(toplevel)) {
                 embedded += toplevel
                 return@post
             }
@@ -71,7 +75,10 @@ class WindowManager : WindowManagerHooks {
 
     override fun toplevelDestroyed(toplevel: XdgToplevel) {
         main.post {
-            if (embedded.remove(toplevel)) release(toplevel)
+            if (embedded.remove(toplevel)) {
+                releaseDesktop(toplevel)
+                release(toplevel)
+            }
             appWindows -= toplevel
             handles.values.remove(toplevel)
             sizes -= toplevel
@@ -84,7 +91,9 @@ class WindowManager : WindowManagerHooks {
         window: XdgToplevel,
         width: Int,
         height: Int,
+        displayScale: Int = 0,
     ) {
+        window.displayScale = displayScale
         sizes[window] = width to height
         synchronized(server) { configure(window) }
     }
@@ -120,9 +129,12 @@ class WindowManager : WindowManagerHooks {
         }
     }
 
+    private fun scaleOf(window: XdgToplevel) = window.displayScale.takeIf { it > 0 } ?: scale
+
     private fun configure(window: XdgToplevel) {
         val (w, h) = sizes[window] ?: return
-        window.configure(w / scale, h / scale, window === focused)
+        val s = scaleOf(window)
+        window.configure((w / s).coerceAtLeast(1), (h / s).coerceAtLeast(1), window === focused)
     }
 
     fun pointerMove(hit: SurfaceHit?) = server.postInput { pointerMotion(hit?.surface, hit?.x ?: 0f, hit?.y ?: 0f) }

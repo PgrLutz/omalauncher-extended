@@ -1201,7 +1201,8 @@ class WidgetEngine(
             `omalauncher install <apk>` installs an Android APK, `omalauncher uninstall <pkg>` removes a package,
             `omalauncher forcestop <pkg>` stops an app, `omalauncher freeze <pkg>` / `omalauncher unfreeze <pkg>`
             disable or re-enable apps, and `omalauncher toggle <wifi|bluetooth|data|airplane|saver|nfc> [on|off]`
-            switches phone radios and modes directly.
+            switches phone radios and modes directly. `omalauncher desktop [start|stop|status]` controls the external
+            HDMI Omarchy desktop (Sway, Waybar, fuzzel and mako synced to the active theme).
             Never run `pm install -r` or `omalauncher forcestop` directly on `dev.omalauncher` from inside a launcher
             terminal (it kills the launcher and terminal mid-command); update via Settings > System updates or a detached
             `nohup` host shell.

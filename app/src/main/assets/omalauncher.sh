@@ -71,6 +71,8 @@ usage: omalauncher location       {lat, lon, accuracy (metres), time}, approxima
        omalauncher toggle <wifi|bluetooth|data|airplane|saver|nfc> [on|off]
                                   toggles a phone radio or mode via KernelSU root
        omalauncher root [diag]    {available, chroot} KernelSU root status (diag tests chroot)
+       omalauncher desktop [start|stop|status]
+                                  HDMI Omarchy desktop status, start, or stop
        omalauncher version        {version, versionCode, commands}
 
 Words that start with - are kept for options; put -- before one meant as
@@ -124,7 +126,7 @@ done
 set -- "$cmd" ${words[@]+"${words[@]}"}
 case $1 in
   location | battery | version | folders) [ $# -eq 1 ] || usage ;;
-  root) [ $# -le 2 ] || usage ;;
+  root | desktop) [ $# -le 2 ] || usage ;;
   install)
     [ $# -eq 2 ] || usage
     if [ ! -f "$2" ]; then

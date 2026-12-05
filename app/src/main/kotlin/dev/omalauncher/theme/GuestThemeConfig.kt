@@ -39,6 +39,7 @@ class GuestThemeConfig(
         // Claude Code's is there to pick in /theme once it has been run.
         if (File(home, ".claude").isDirectory) copyTheme(File(themeDir, "claude.json"), ".claude/themes/omarchy.json")
         copyTheme(File(themeDir, "pi.json"), ".pi/agent/themes/omarchy-system.json")
+        DesktopTheme.write(themeDir, theme.colors)
     }
 
     private fun copyTheme(
@@ -133,8 +134,24 @@ class GuestThemeConfig(
             "for p in \$(pgrep -x foot); do for c in \$(pgrep -P \$p); do " +
                 "t=\$(readlink /proc/\$c/fd/1); case \$t in /dev/pts/*) cat /tmp/omarchy-osc > \$t;; esac; done; done; " +
                 // Like omarchy-restart-btop: btop reloads its theme on SIGUSR2.
-                "pkill -SIGUSR2 btop; true"
+                "pkill -SIGUSR2 btop; " +
+                "for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" reload 2>/dev/null; done; true"
         runCatching { proot.run(script) }
+    }
+
+    @WorkerThread
+    fun reloadDesktop() {
+        runCatching {
+            proot.run("for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" reload 2>/dev/null; done; true")
+        }
+    }
+
+    fun ensureDesktopTheme(theme: OmarchyTheme?) {
+        val themeDir = File(currentDir, "theme")
+        themeDir.mkdirs()
+        if (!File(themeDir, "sway.colors").isFile || !File(themeDir, "waybar.css").isFile) {
+            DesktopTheme.write(themeDir, theme?.colors.orEmpty())
+        }
     }
 
     private companion object {

@@ -211,6 +211,18 @@
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
 
+        <activity
+            android:name=".DesktopActivity"
+            android:label="@string/linux_desktop_title"
+            android:theme="@style/Theme.Omalauncher.Window"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.desktop"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
+
         <!-- Recents names a task after its activity's manifest label, so the common windows get their own. -->
         <activity-alias
             android:name=".TerminalWindow"

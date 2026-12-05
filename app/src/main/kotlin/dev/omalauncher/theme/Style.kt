@@ -289,6 +289,9 @@ class Style(
         val SNAPSHOT_HOME = Setting.Flag("snapshots.include-home", false, "Include /root and /home inside snapshots so a restore can optionally roll back user files too.")
 
         val AGENT_STATUS = Setting.Flag("agents.status-notifications", true, "Show Android notifications for active coding agent sessions with Allow/Deny permission actions.")
+
+        val DESKTOP_AUTO_START = Setting.Flag("desktop.auto-start", true, "Launch the Omarchy desktop automatically when an external HDMI display connects.")
+        val DESKTOP_SCALE = Setting.Count("desktop.scale", 0, 0..3, "Scale for the HDMI desktop and external Linux windows: 0 auto (1x on 1080p/1440p, 2x on 4K), or 1 to 3.")
     }
 
     @Immutable
@@ -325,7 +328,7 @@ object StyleFile {
         with(Style) {
             listOf(THEME, BACKGROUND, FONT, APP_TILES, RECENT_APPS, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
                 listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, DRAWER_ICONS, ICON_PACK, ICON_SHAPE, ICON_SIZE, ICON_BACKDROP, ICON_GRAYSCALE, ICON_TINT, ICON_HOME_LABELS, ICON_DRAWER_LABELS, BAR_SEARCH_ACTIONS, BAR_POSITION, BAR_ORDER, BAR_HEIGHT, BAR_WIDTH, RECENTS_SIZE, RECENTS_WIDTH, DRAWER_KEYBOARD, CORNER_SCALE) +
-                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT, SNAPSHOT_BEFORE_UPDATE, SNAPSHOT_KEEP, SNAPSHOT_HOME, AGENT_STATUS)
+                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT, SNAPSHOT_BEFORE_UPDATE, SNAPSHOT_KEEP, SNAPSHOT_HOME, AGENT_STATUS, DESKTOP_AUTO_START, DESKTOP_SCALE)
         }
 
     private val byKey = ALL.associateBy { it.key }

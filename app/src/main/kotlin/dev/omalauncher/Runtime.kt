@@ -133,7 +133,7 @@ class Runtime(
     val phoneFolders = PhoneFolders(context)
 
     /** `omalauncher` in the guest; `phone` is its old name. */
-    private val phoneBridge by lazy { PhoneBridge(context, proot, location, calendar, { widgets.airpods }, phoneFolders, { computerLink }, { deviceSync }, scope) }
+    private val phoneBridge by lazy { PhoneBridge(context, proot, location, calendar, { widgets.airpods }, phoneFolders, { computerLink }, { deviceSync }, { desktop }, scope) }
 
     /** Computers linked through the Omarchy plugin, over SSH to the guest. */
     val computerLink: ComputerLink by lazy { ComputerLink(context, proot, widgets, themes, scope, { deviceSync.devices.isNotEmpty() }).also { it.onPauseChanged = { deviceSync.pauseChanged() } } }
@@ -158,6 +158,19 @@ class Runtime(
     val hallOfFame = dev.omalauncher.ui.settings.HallOfFamePosts(context)
     val gpu = Gpu(context, proot, pacman)
 
+    val desktop: dev.omalauncher.linux.DesktopManager by lazy {
+        dev.omalauncher.linux.DesktopManager(
+            context = context,
+            proot = proot,
+            pacman = pacman,
+            style = style,
+            wm = wm,
+            isLinuxRunning = { linux },
+            ensureThemeRendered = themes::ensureDesktopTheme,
+            scope = scope,
+        )
+    }
+
     private val dns = LinuxDns(context, proot.rootfs)
 
     private val launcherFiles = Provisioner(proot.filesDir, LauncherData.LAUNCHER_MANIFEST, listOf(widgets::managed, style::managed))
@@ -180,6 +193,7 @@ class Runtime(
                 { deviceSync.managed() },
                 { agentStatus.managed() },
                 { mcpBridge.managed() },
+                { desktop.managed() },
                 proot::managed,
                 pacman::managed,
                 agents::managed,
@@ -256,12 +270,18 @@ class Runtime(
         }
         androidApps.start()
         keyboard.onShortcut = { code ->
-            when (code) {
-                KeyEvent.KEYCODE_ENTER -> true.also { terminal(null, "Terminal") }
-                KeyEvent.KEYCODE_W -> wm.focused?.let { wm.close(it) } != null
-                else -> false
+            if (wm.focused != null && wm.focused === desktop.window) {
+                false
+            } else {
+                when (code) {
+                    KeyEvent.KEYCODE_ENTER -> true.also { terminal(null, "Terminal") }
+                    KeyEvent.KEYCODE_W -> wm.focused?.let { wm.close(it) } != null
+                    else -> false
+                }
             }
         }
+        wm.claimDesktop = { desktop.claim(it) }
+        wm.releaseDesktop = { desktop.release(it) }
         wm.created = { window -> if (followsTerminalFont(window.appId)) terminalFont.track(window) }
         wm.focusGained = { window -> wm.zoom(window, terminalFont.catchUp(window)) }
         wm.openAppWindow = { handle ->
@@ -361,6 +381,7 @@ class Runtime(
 
     private suspend fun shutdownLinuxServices() {
         linux = false
+        desktop.stop()
         terminalWindows.closeAll()
         widgets.linuxChanged(false)
         agentStatus.linuxChanged(false)
@@ -457,6 +478,7 @@ class Runtime(
         linuxJob =
             scope.launch {
                 linux = false
+                desktop.stop()
                 launcherFont.forget()
                 widgets.linuxChanged(false)
                 agentStatus.linuxChanged(false)
@@ -538,6 +560,7 @@ class Runtime(
             updates.check()
         }
         scope.launch { gpu.recheck() }
+        desktop.startWatching()
     }
 
     fun setGpu(on: Boolean) {

@@ -63,6 +63,7 @@ class PhoneBridge(
     private val folders: PhoneFolders,
     private val link: () -> ComputerLink,
     private val deviceSync: () -> DeviceSync,
+    private val desktop: () -> DesktopManager,
     private val scope: CoroutineScope,
 ) {
     private val inbox = File(proot.runtimeDir, "phone")
@@ -125,6 +126,7 @@ class PhoneBridge(
                     "unfreeze" -> withContext(Dispatchers.IO) { setFrozen(args.getOrNull(1), frozen = false) }
                     "toggle" -> withContext(Dispatchers.IO) { toggleSystem(args.getOrNull(1), args.getOrNull(2)) }
                     "root" -> withContext(Dispatchers.IO) { rootStatus(args.getOrNull(1)) }
+                    "desktop" -> desktopCommand(args.getOrNull(1))
                     else -> Answer.Usage("unknown command '${args[0]}'")
                 }
             } catch (e: Exception) {
@@ -458,6 +460,22 @@ class PhoneBridge(
         }
     }
 
+    private suspend fun desktopCommand(action: String?): Answer {
+        val mgr = desktop()
+        return when (action?.lowercase()) {
+            null, "", "status" -> Answer.Ok(mgr.statusJson())
+            "start" -> {
+                val ok = withContext(Dispatchers.Main) { mgr.start() }
+                if (ok) Answer.Ok(mgr.statusJson()) else Answer.Error(mgr.lastError ?: "desktop failed to start")
+            }
+            "stop" -> {
+                withContext(Dispatchers.Main) { mgr.stop() }
+                Answer.Ok(mgr.statusJson())
+            }
+            else -> Answer.Usage("desktop: start, stop, or status")
+        }
+    }
+
     internal sealed class Answer(
         val text: String,
     ) {
@@ -485,7 +503,7 @@ class PhoneBridge(
         const val COMMAND = "omalauncher"
         const val OLD_COMMAND = "phone"
         const val SCRIPT = "$COMMAND.sh"
-        val COMMANDS = listOf("location", "calendar", "airpods", "battery", "notify", "share", "folders", "ls", "get", "put", "pick", "devices", "install", "uninstall", "forcestop", "freeze", "unfreeze", "toggle", "root", "version")
+        val COMMANDS = listOf("location", "calendar", "airpods", "battery", "notify", "share", "folders", "ls", "get", "put", "pick", "devices", "install", "uninstall", "forcestop", "freeze", "unfreeze", "toggle", "root", "desktop", "version")
         val TOGGLES = listOf("wifi", "bluetooth", "data", "airplane", "saver", "nfc")
         const val NO_NOTIFICATIONS = "the launcher may not post notifications; turn them on in its settings (permissions), or the \"agents and scripts\" ones in Android's"
         const val NOT_ALLOWED = "the launcher isn't allowed the %s; a widget that shows it asks, or Android's settings for the app"

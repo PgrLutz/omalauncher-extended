@@ -394,7 +394,12 @@ class ThemeStore(
     private suspend fun showBackground(file: File?) {
         background = file
         wallpaper = if (liveWallpaperActive) null else decodeWallpaper(file)
-        if (file != null && isLinux()) withContext(Dispatchers.IO) { guest.linkBackground(file) }
+        if (file != null && isLinux()) {
+            withContext(Dispatchers.IO) {
+                guest.linkBackground(file)
+                guest.reloadDesktop()
+            }
+        }
         changeListeners.forEach { it() }
     }
 
@@ -456,6 +461,8 @@ class ThemeStore(
      * [load] ran, the saved theme's: leaving them out would count as removing them.
      */
     fun managed() = guest.managed(current ?: savedTheme())
+
+    fun ensureDesktopTheme() = guest.ensureDesktopTheme(current ?: savedTheme())
 
     private fun savedTheme(): OmarchyTheme? = runCatching { dirs.load(picked) }.getOrNull()
 

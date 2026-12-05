@@ -194,6 +194,9 @@ class XdgToplevel(
     @Volatile
     var renderer: WindowRenderer? = null
 
+    @Volatile
+    var displayScale = 0
+
     val surface get() = xdg.surface
 
     override fun request(

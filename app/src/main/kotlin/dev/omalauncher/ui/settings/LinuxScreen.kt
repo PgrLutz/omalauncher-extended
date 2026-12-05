@@ -37,6 +37,7 @@ import dev.omalauncher.linux.KernelSu
 import dev.omalauncher.linux.AGENTS
 import dev.omalauncher.linux.JobState
 import dev.omalauncher.linux.LinuxState
+import dev.omalauncher.theme.Style
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -141,6 +142,10 @@ private fun Installed(
     if (runtime.gpu.supported && !runtime.linuxStopped) {
         Spacer(Modifier.height(8.dp))
         GpuRow(runtime)
+    }
+    if (!runtime.linuxStopped) {
+        Spacer(Modifier.height(8.dp))
+        DesktopRow(runtime)
     }
     Spacer(Modifier.height(8.dp))
     KsuChrootRow(runtime)
@@ -305,6 +310,73 @@ private fun CpuPinningRow(runtime: Runtime) {
         } else {
             BracketAction(stringResource(R.string.linux_gpu_turn_on), Palette.accent, passed) { proot.changeCpuPinning(true) }
         }
+    }
+}
+
+@Composable
+private fun DesktopRow(runtime: Runtime) {
+    val desktop = runtime.desktop
+    LaunchedEffect(Unit) {
+        desktop.refreshDisplays()
+        withContext(Dispatchers.IO) { desktop.recheckInstalled() }
+    }
+    val ext = desktop.externalDisplays.firstOrNull()
+    val installState = desktop.installState
+    val running = desktop.running
+    val installed = desktop.installed
+    val autoStart = runtime.style.style[Style.DESKTOP_AUTO_START]
+    val scalePref = runtime.style.style[Style.DESKTOP_SCALE]
+    val status =
+        when {
+            installState is JobState.Working -> stringResource(R.string.linux_job_working, stringResource(installState.action))
+            running && ext != null && desktop.activeDisplayId == ext.id ->
+                stringResource(R.string.linux_desktop_running_hdmi, ext.name, ext.width, ext.height, desktop.activeScale)
+            running -> stringResource(R.string.linux_desktop_running_phone, desktop.activeScale)
+            !installed -> stringResource(R.string.linux_desktop_not_installed)
+            desktop.lastError != null -> desktop.lastError.orEmpty()
+            ext != null -> stringResource(R.string.linux_desktop_connected, ext.name, ext.width, ext.height)
+            else -> stringResource(R.string.linux_desktop_ready)
+        }
+    val statusColor =
+        when {
+            running -> Palette.green
+            desktop.lastError != null || installState is JobState.Failed -> Palette.red
+            ext != null && installed -> Palette.accent
+            else -> Palette.muted
+        }
+    Column(Modifier.card(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                BasicText(stringResource(R.string.linux_desktop_title), style = Mono.copy(fontSize = TextSize.Item))
+                BasicText(status, style = Mono.copy(color = statusColor, fontSize = TextSize.Small))
+            }
+            val passed = Modifier.takesPassedKeys().passesKeys()
+            when {
+                installState is JobState.Working -> {}
+                !installed -> BracketAction(stringResource(R.string.linux_desktop_install), Palette.accent, passed, desktop::installPackages)
+                running -> BracketAction(stringResource(R.string.linux_stop), Palette.red, passed, desktop::stop)
+                else -> BracketAction(stringResource(R.string.linux_start), Palette.accent, passed) { desktop.start() }
+            }
+        }
+        if (installed) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BracketAction(
+                    stringResource(if (autoStart) R.string.linux_desktop_auto_on else R.string.linux_desktop_auto_off),
+                    if (autoStart) Palette.green else Palette.muted,
+                    Modifier.passesKeys(),
+                ) { runtime.style.update { it.with(Style.DESKTOP_AUTO_START, !autoStart) } }
+                val scaleLabel =
+                    if (scalePref == 0) {
+                        stringResource(R.string.linux_desktop_scale_auto)
+                    } else {
+                        stringResource(R.string.linux_desktop_scale_value, scalePref)
+                    }
+                BracketAction(scaleLabel, Palette.accent, Modifier.passesKeys()) {
+                    runtime.style.update { it.with(Style.DESKTOP_SCALE, (scalePref + 1) % 4) }
+                }
+            }
+        }
+        JobLog(installState)
     }
 }
 

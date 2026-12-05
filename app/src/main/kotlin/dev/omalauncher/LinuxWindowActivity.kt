@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Bundle
 import android.util.Log
+import android.view.Display
 import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -368,7 +369,9 @@ private class WindowSurfaceView(
         if (surfaceWidth == 0) return
         val h = if (visibleHeight in 1..surfaceHeight) visibleHeight else surfaceHeight
         renderer.visibleHeight = h
-        runtime.wm.applyAppLayout(window, surfaceWidth, h)
+        val external = display?.displayId?.let { it != Display.DEFAULT_DISPLAY } == true
+        val scale = if (external) runtime.desktop.scaleFor(surfaceWidth, h) else 0
+        runtime.wm.applyAppLayout(window, surfaceWidth, h, scale)
     }
 
     init {
