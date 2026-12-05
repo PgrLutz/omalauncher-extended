@@ -37,4 +37,29 @@ class AgentHooksTest {
         assertEquals(AgentPhase.Running, resolved?.phase)
         assertNull(resolved?.request)
     }
+
+    @Test fun mergesAntigravityHooksAndParsesCamelCaseEvents() {
+        val initial = """{"my-lint":{"Stop":[{"type":"command","command":"echo lint"}]}}"""
+        val added = AgentHooks.mergeAntigravity(initial, install = true)
+        assertNotNull(added)
+        assertTrue(added!!.contains(AgentHooks.AGY_HOOK_NAME))
+        assertTrue(added.contains("echo lint"))
+        assertNull(AgentHooks.mergeAntigravity(added, install = true))
+        val removed = AgentHooks.mergeAntigravity(added, install = false)
+        assertNotNull(removed)
+        assertFalse(removed!!.contains(AgentHooks.AGY_HOOK_NAME))
+        assertTrue(removed.contains("echo lint"))
+
+        val tool =
+            AgentEvent.parse(
+                """{"hookEventName":"PreToolUse","conversationId":"c1","cwd":"/root/proj","toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}""",
+            )!!
+        assertEquals(AgentEvent.Kind.Tool, tool.kind)
+        assertEquals("c1", tool.session)
+        assertEquals("run_command: git status", tool.summary)
+
+        val done = AgentEvent.parse("""{"hookEventName":"Stop","conversationId":"c1","terminationReason":"NO_TOOL_CALL","lastUserInput":"fix build"}""")!!
+        assertEquals(AgentEvent.Kind.Done, done.kind)
+        assertEquals("fix build", done.summary)
+    }
 }

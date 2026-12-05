@@ -85,6 +85,16 @@ class AgentStatus(
                 writeAtomically(file, merged.toByteArray())
             }.onFailure { Log.w(TAG, "cannot update hooks in $file", it) }
         }
+        val agyRoot = File(proot.home, ".gemini")
+        val agyHooks = File(agyRoot, "config/hooks.json")
+        if ((install && agyRoot.isDirectory) || (!install && agyHooks.isFile)) {
+            runCatching {
+                val before = if (agyHooks.isFile) agyHooks.readText() else null
+                val merged = AgentHooks.mergeAntigravity(before, install) ?: return@runCatching
+                agyHooks.parentFile?.mkdirs()
+                writeAtomically(agyHooks, merged.toByteArray())
+            }.onFailure { Log.w(TAG, "cannot update hooks in $agyHooks", it) }
+        }
     }
 
     private fun startWatching() {

@@ -35,7 +35,8 @@ class McpBridge(
         if (!home.isDirectory) return
         for (reg in REGISTRATIONS) {
             val file = reg.file(home)
-            if (!file.parentFile!!.exists() && reg.bin != "claude") continue
+            val rootExists = reg.rootDir?.let { File(home, it).exists() } ?: file.parentFile!!.exists()
+            if (!rootExists && reg.bin != "claude") continue
             runCatching {
                 val before = if (file.isFile) file.readText() else null
                 when (val res = reg.edit(before)) {
@@ -73,6 +74,7 @@ class McpBridge(
     private class Registration(
         val bin: String,
         val file: (File) -> File,
+        val rootDir: String? = null,
         val edit: (String?) -> McpConfigEdit.Result,
     )
 
@@ -114,11 +116,13 @@ class McpBridge(
             path: String,
             section: String,
             entry: String,
-        ) = Registration(bin, { File(it, path) }) { McpConfigEdit.json(it, section, NAME, entry) }
+            rootDir: String? = null,
+        ) = Registration(bin, { File(it, path) }, rootDir) { McpConfigEdit.json(it, section, NAME, entry) }
 
         private val REGISTRATIONS =
             listOf(
                 json("claude", ".claude.json", "mcpServers", """{"type": "stdio", "command": "$COMMAND", "args": []}"""),
+                json("agy", ".gemini/config/mcp_config.json", "mcpServers", """{"command": "$COMMAND", "args": []}""", rootDir = ".gemini"),
                 Registration("codex", { File(it, ".codex/config.toml") }) { McpConfigEdit.toml(it, NAME, "command = \"$COMMAND\"") },
                 Registration(
                     "opencode",

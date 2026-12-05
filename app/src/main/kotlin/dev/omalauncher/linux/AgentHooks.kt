@@ -14,6 +14,8 @@ object AgentHooks {
 
     val CODEX_EVENTS = listOf("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop", "SessionEnd")
 
+    const val AGY_HOOK_NAME = "omalauncher-status"
+
     private const val QUICK_TIMEOUT = 10
     private const val PERMISSION_TIMEOUT = 330
 
@@ -62,6 +64,42 @@ object AgentHooks {
         }
         val fields = LinkedHashMap(root.fields)
         if (merged.isEmpty()) fields.remove("hooks") else fields["hooks"] = Obj(merged)
+        val next = Obj(fields)
+        if (next == root && !text.isNullOrBlank()) return null
+        return pretty(next) + "\n"
+    }
+
+    fun mergeAntigravity(
+        text: String?,
+        install: Boolean,
+    ): String? {
+        if (text.isNullOrBlank() && !install) return null
+        val root = if (text.isNullOrBlank()) Obj(emptyMap()) else runCatching { Json.parse(text) }.getOrNull() as? Obj ?: return null
+        val fields = LinkedHashMap(root.fields)
+        if (!install) {
+            if (fields.remove(AGY_HOOK_NAME) == null) return null
+            return pretty(Obj(fields)) + "\n"
+        }
+        val handler =
+            Obj(
+                mapOf(
+                    "type" to Str("command"),
+                    "command" to Str(command("agy")),
+                    "timeout" to Num(QUICK_TIMEOUT.toDouble()),
+                ),
+            )
+        val flat = Lst(listOf(handler))
+        val grouped = Lst(listOf(Obj(mapOf("matcher" to Str("*"), "hooks" to flat))))
+        fields[AGY_HOOK_NAME] =
+            Obj(
+                mapOf(
+                    "SessionStart" to flat,
+                    "PreInvocation" to flat,
+                    "PreToolUse" to grouped,
+                    "PostToolUse" to grouped,
+                    "Stop" to flat,
+                ),
+            )
         val next = Obj(fields)
         if (next == root && !text.isNullOrBlank()) return null
         return pretty(next) + "\n"

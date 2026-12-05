@@ -81,13 +81,13 @@ data class AgentEvent(
             if (f.text("type") == "agent-turn-complete") {
                 return AgentEvent(Kind.Done, f.text("thread-id"), clip(f.text("last-assistant-message")), cwd)
             }
-            val event = f.text("hook_event_name") ?: return null
-            val session = f.text("session_id")
+            val event = f.text("hook_event_name") ?: f.text("hookEventName") ?: return null
+            val session = f.text("session_id") ?: f.text("conversationId")
             return when (event) {
                 "SessionStart" -> AgentEvent(Kind.Start, session, null, cwd)
-                "UserPromptSubmit" -> AgentEvent(Kind.Prompt, session, clip(f.text("prompt")), cwd)
+                "UserPromptSubmit", "PreInvocation" -> AgentEvent(Kind.Prompt, session, clip(f.text("prompt") ?: f.text("lastUserInput")), cwd)
                 "PreToolUse" -> AgentEvent(Kind.Tool, session, toolSummary(f), cwd)
-                "PostToolUse" -> AgentEvent(Kind.ToolDone, session, null, cwd)
+                "PostToolUse", "PostInvocation" -> AgentEvent(Kind.ToolDone, session, null, cwd)
                 "PermissionRequest" -> AgentEvent(Kind.Permission, session, toolSummary(f) ?: clip(f.text("message")), cwd)
                 "Notification" -> {
                     val type = f.text("notification_type")
@@ -99,18 +99,41 @@ data class AgentEvent(
                         }
                     AgentEvent(kind, session, clip(f.text("message") ?: f.text("title")), cwd)
                 }
-                "Stop" -> AgentEvent(Kind.Done, session, clip(f.text("last_assistant_message") ?: f.text("stop_hook_reason")), cwd)
+                "Stop" -> {
+                    val stopNote =
+                        f.text("last_assistant_message")
+                            ?: f.text("stop_hook_reason")
+                            ?: f.text("error")
+                            ?: when (f.text("terminationReason")) {
+                                "ERROR" -> "error"
+                                "USER_CANCELED" -> "canceled"
+                                else -> f.text("lastUserInput")
+                            }
+                    AgentEvent(Kind.Done, session, clip(stopNote), cwd)
+                }
                 "SessionEnd" -> AgentEvent(Kind.End, session, null, cwd)
                 else -> null
             }
         }
 
         private fun toolSummary(f: Map<String, Value>): String? {
-            val name = f.text("tool_name") ?: return null
-            val input = f["tool_input"] as? Obj
+            val call = (f["toolCall"] as? Obj)?.fields
+            val name = f.text("tool_name") ?: call?.text("name") ?: return null
+            val input = (f["tool_input"] as? Obj) ?: (call?.get("args") as? Obj)
             val detail =
                 input?.fields?.let {
-                    it.text("command") ?: it.text("file_path") ?: it.text("path") ?: it.text("pattern") ?: it.text("url") ?: it.text("query")
+                    it.text("command")
+                        ?: it.text("CommandLine")
+                        ?: it.text("file_path")
+                        ?: it.text("path")
+                        ?: it.text("Path")
+                        ?: it.text("pattern")
+                        ?: it.text("url")
+                        ?: it.text("Url")
+                        ?: it.text("query")
+                        ?: it.text("Query")
+                        ?: it.text("Description")
+                        ?: it.text("toolSummary")
                 }
             return clip(if (detail != null) "$name: $detail" else name)
         }

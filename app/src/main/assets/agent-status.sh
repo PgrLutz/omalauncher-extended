@@ -40,7 +40,10 @@ fi
 
 printf 'report\n%s\n%s\n%s\n%s' "$agent" "$pids" "$wait" "$payload" >"$inbox/$id.req"
 chmod 666 "$inbox/$id.req" 2>/dev/null || true
-[ $wait = wait ] || exit 0
+if [ $wait != wait ]; then
+  [ "$agent" = agy ] && printf '{}\n'
+  exit 0
+fi
 
 trap 'rm -f "$fifo"' EXIT
 answer=
