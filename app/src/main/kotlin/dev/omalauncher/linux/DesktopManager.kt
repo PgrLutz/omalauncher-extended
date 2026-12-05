@@ -11,6 +11,8 @@ import android.util.Log
 import android.view.Display
 import androidx.annotation.MainThread
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,7 +35,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import kotlin.concurrent.thread
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+data class DisplayModeInfo(
+    val modeId: Int,
+    val width: Int,
+    val height: Int,
+    val refreshRate: Float,
+)
 
 data class ExternalDisplay(
     val id: Int,
@@ -41,6 +54,7 @@ data class ExternalDisplay(
     val width: Int,
     val height: Int,
     val refreshRate: Float,
+    val supportedModes: List<DisplayModeInfo> = emptyList(),
 )
 
 class DesktopManager(
@@ -83,6 +97,18 @@ class DesktopManager(
     var activeScale by mutableIntStateOf(1)
         private set
 
+    var activeEffectiveScale by mutableDoubleStateOf(1.25)
+        private set
+
+    var activeSwayScale by mutableDoubleStateOf(1.25)
+        private set
+
+    var activeModeId by mutableIntStateOf(0)
+        private set
+
+    var activeRefreshRate by mutableFloatStateOf(60f)
+        private set
+
     var lastError by mutableStateOf<String?>(null)
         private set
 
@@ -94,7 +120,7 @@ class DesktopManager(
                 val previous = externalDisplays.map { it.id }.toSet()
                 refreshDisplays()
                 val added = externalDisplays.firstOrNull { it.id == displayId && it.id !in previous } ?: return
-                Log.i(TAG, "external display connected: ${added.name} (${added.width}x${added.height})")
+                Log.i(TAG, "external display connected: ${added.name} (${added.width}x${added.height} @ ${added.refreshRate}Hz)")
                 if (isLinuxRunning() && installed && style.style[Style.DESKTOP_AUTO_START] && !running) {
                     start(added.id)
                 }
@@ -128,12 +154,24 @@ class DesktopManager(
                     .filter { it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF }
                     .map { d ->
                         val mode = d.mode
+                        val supported =
+                            runCatching {
+                                d.supportedModes.map { m ->
+                                    DisplayModeInfo(
+                                        modeId = m.modeId,
+                                        width = m.physicalWidth,
+                                        height = m.physicalHeight,
+                                        refreshRate = m.refreshRate,
+                                    )
+                                }
+                            }.getOrDefault(emptyList())
                         ExternalDisplay(
                             id = d.displayId,
                             name = d.name.orEmpty().ifBlank { "HDMI" },
                             width = mode.physicalWidth,
                             height = mode.physicalHeight,
                             refreshRate = mode.refreshRate,
+                            supportedModes = supported,
                         )
                     }
             }.getOrDefault(emptyList())
@@ -149,7 +187,77 @@ class DesktopManager(
     fun scaleFor(
         widthPx: Int,
         heightPx: Int,
-    ): Int = computeScale(style.style[Style.DESKTOP_SCALE], widthPx, heightPx)
+    ): Int = computeScale(style.style[Style.DESKTOP_SCALE], widthPx, heightPx).roundToInt().coerceIn(1, 3)
+
+    fun availableRefreshRates(display: ExternalDisplay?): List<Int> {
+        val ext = display ?: externalDisplays.firstOrNull()
+        val rates =
+            ext?.supportedModes
+                ?.filter { it.width == ext.width && it.height == ext.height }
+                ?.ifEmpty { ext.supportedModes }
+                ?.map { it.refreshRate.roundToInt() }
+                ?.filter { it in 24..240 }
+                ?.distinct()
+                ?.sorted()
+                .orEmpty()
+        return if (rates.size >= 2) rates else listOf(60, 120, 144)
+    }
+
+    fun setScale(value: Double) {
+        val clamped = if (value <= 0.0) 0.0 else value.coerceIn(0.5, 3.0)
+        style.update { it.with(Style.DESKTOP_SCALE, clamped) }
+        onStyleChanged()
+    }
+
+    fun setRefreshRate(hz: Int) {
+        val clamped = if (hz <= 0) 0 else hz.coerceIn(24, 240)
+        style.update { it.with(Style.DESKTOP_REFRESH_RATE, clamped) }
+        onStyleChanged()
+    }
+
+    fun onStyleChanged() {
+        if (!running && !starting) return
+        val (w, h) = expectedSize
+        val eff = computeScale(style.style[Style.DESKTOP_SCALE], w, h)
+        val host = hostScaleFor(eff)
+        val sway = swayScaleFor(eff)
+        activeEffectiveScale = eff
+        activeScale = host
+        activeSwayScale = sway
+        window?.let { wm.applyAppLayout(it, w, h, host) }
+        updateRefreshTarget(activeDisplayId)
+        applySwayOutputLive(sway)
+    }
+
+    private fun updateRefreshTarget(displayId: Int) {
+        val ext = externalDisplays.firstOrNull { it.id == displayId }
+        val prefHz = style.style[Style.DESKTOP_REFRESH_RATE]
+        if (ext != null) {
+            val picked = pickMode(ext, prefHz)
+            activeModeId = picked?.modeId ?: 0
+            activeRefreshRate = picked?.refreshRate ?: if (prefHz > 0) prefHz.toFloat() else ext.refreshRate.coerceAtLeast(60f)
+        } else {
+            activeModeId = 0
+            activeRefreshRate = if (prefHz > 0) prefHz.toFloat() else 60f
+        }
+    }
+
+    private fun writeSwayOutputConfig(swayScale: Double) {
+        val dir = File(proot.home, ".local/state/omarchy/current/theme")
+        dir.mkdirs()
+        File(dir, "sway.output").writeText("output * scale ${formatScale(swayScale)}\n")
+    }
+
+    private fun applySwayOutputLive(swayScale: Double) {
+        if (!isLinuxRunning()) return
+        val formatted = formatScale(swayScale)
+        scope.launch(Dispatchers.IO) {
+            runCatching { writeSwayOutputConfig(swayScale) }
+            runCatching {
+                proot.run("for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" \"output * scale $formatted\" 2>/dev/null; done; true")
+            }
+        }
+    }
 
     fun start(displayId: Int? = null): Boolean {
         if (!isLinuxRunning()) {
@@ -171,16 +279,24 @@ class DesktopManager(
         val targetId = chosen?.id ?: Display.DEFAULT_DISPLAY
         val targetW = chosen?.width ?: context.resources.displayMetrics.widthPixels.coerceAtLeast(1280)
         val targetH = chosen?.height ?: context.resources.displayMetrics.heightPixels.coerceAtLeast(720)
-        val scale = scaleFor(targetW, targetH)
+        val eff = computeScale(style.style[Style.DESKTOP_SCALE], targetW, targetH)
+        val hostScale = hostScaleFor(eff)
+        val swayScale = swayScaleFor(eff)
+        updateRefreshTarget(targetId)
         if (running && window != null) {
             activeDisplayId = targetId
-            activeScale = scale
+            activeEffectiveScale = eff
+            activeScale = hostScale
+            activeSwayScale = swayScale
             launchActivity(targetId)
+            applySwayOutputLive(swayScale)
             return true
         }
         val myGen = ++generation
         activeDisplayId = targetId
-        activeScale = scale
+        activeEffectiveScale = eff
+        activeScale = hostScale
+        activeSwayScale = swayScale
         expectedSize = targetW to targetH
         starting = true
         running = true
@@ -188,6 +304,7 @@ class DesktopManager(
         launchActivity(targetId)
         thread(name = "omarchy-desktop", isDaemon = true) {
             runCatching { ensureThemeRendered() }
+            runCatching { writeSwayOutputConfig(swayScale) }
             val tail = ArrayDeque<String>()
             val code =
                 runCatching {
@@ -258,6 +375,7 @@ class DesktopManager(
         val (w, h) = expectedSize
         wm.applyAppLayout(toplevel, w, h, activeScale)
         wm.focus(toplevel)
+        main.postDelayed({ if (window === toplevel) applySwayOutputLive(activeSwayScale) }, 350L)
         return true
     }
 
@@ -279,10 +397,17 @@ class DesktopManager(
         if (displayId != Display.DEFAULT_DISPLAY || activeDisplayId == Display.DEFAULT_DISPLAY) {
             activeDisplayId = displayId
         }
-        val scale = scaleFor(widthPx, heightPx)
-        activeScale = scale
+        val eff = computeScale(style.style[Style.DESKTOP_SCALE], widthPx, heightPx)
+        val host = hostScaleFor(eff)
+        val sway = swayScaleFor(eff)
+        val swayChanged = abs(sway - activeSwayScale) > 0.01
+        activeEffectiveScale = eff
+        activeScale = host
+        activeSwayScale = sway
         expectedSize = widthPx to heightPx
-        window?.let { wm.applyAppLayout(it, widthPx, heightPx, scale) }
+        updateRefreshTarget(activeDisplayId)
+        window?.let { wm.applyAppLayout(it, widthPx, heightPx, host) }
+        if (swayChanged) applySwayOutputLive(sway)
     }
 
     fun launchActivity(targetDisplayId: Int) {
@@ -310,7 +435,11 @@ class DesktopManager(
                 "running" to bool(running),
                 "starting" to bool(starting),
                 "activeDisplayId" to Num(activeDisplayId.toDouble()),
-                "scale" to Num(activeScale.toDouble()),
+                "scale" to Num(activeEffectiveScale),
+                "swayScale" to Num(activeSwayScale),
+                "refreshRate" to Num(activeRefreshRate.toDouble()),
+                "preferredRefreshRate" to Num(style.style[Style.DESKTOP_REFRESH_RATE].toDouble()),
+                "modeId" to Num(activeModeId.toDouble()),
                 "autoStart" to bool(style.style[Style.DESKTOP_AUTO_START]),
                 "displays" to
                     Lst(
@@ -322,6 +451,19 @@ class DesktopManager(
                                     "width" to Num(d.width.toDouble()),
                                     "height" to Num(d.height.toDouble()),
                                     "refreshRate" to Num(d.refreshRate.toDouble()),
+                                    "supportedModes" to
+                                        Lst(
+                                            d.supportedModes.map { m ->
+                                                Obj(
+                                                    mapOf(
+                                                        "modeId" to Num(m.modeId.toDouble()),
+                                                        "width" to Num(m.width.toDouble()),
+                                                        "height" to Num(m.height.toDouble()),
+                                                        "refreshRate" to Num(m.refreshRate.toDouble()),
+                                                    ),
+                                                )
+                                            },
+                                        ),
                                 ),
                             )
                         },
@@ -340,6 +482,8 @@ class DesktopManager(
     companion object {
         private const val TAG = "desktop"
 
+        val SCALE_PRESETS = listOf(0.0, 1.0, 1.25, 1.5, 1.75, 2.0)
+
         val PACKAGES =
             listOf(
                 "sway",
@@ -353,12 +497,48 @@ class DesktopManager(
             )
 
         fun computeScale(
-            configured: Int,
+            configured: Double,
             widthPx: Int,
             heightPx: Int,
-        ): Int {
-            if (configured in 1..3) return configured
-            return if (maxOf(widthPx, heightPx) >= 2880) 2 else 1
+        ): Double {
+            if (configured >= 0.5 && configured <= 3.0) return configured
+            val maxDim = maxOf(widthPx, heightPx)
+            return when {
+                maxDim >= 2880 -> 2.0
+                maxDim >= 1920 -> 1.25
+                else -> 1.0
+            }
+        }
+
+        fun hostScaleFor(effectiveScale: Double): Int =
+            if (effectiveScale >= 2.0 && abs(effectiveScale - floor(effectiveScale)) < 0.01) {
+                effectiveScale.toInt().coerceIn(1, 3)
+            } else {
+                1
+            }
+
+        fun swayScaleFor(effectiveScale: Double): Double =
+            if (hostScaleFor(effectiveScale) > 1) 1.0 else effectiveScale.coerceIn(0.5, 3.0)
+
+        fun formatScale(scale: Double): String {
+            val rounded = (scale * 100.0).roundToInt() / 100.0
+            return if (abs(rounded - rounded.toInt()) < 0.005) {
+                rounded.toInt().toString()
+            } else {
+                String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+            }
+        }
+
+        fun pickMode(
+            display: ExternalDisplay,
+            preferredHz: Int,
+        ): DisplayModeInfo? {
+            if (display.supportedModes.isEmpty()) return null
+            val sameRes = display.supportedModes.filter { it.width == display.width && it.height == display.height }
+            val candidates = sameRes.ifEmpty { display.supportedModes }
+            if (preferredHz <= 0) return candidates.maxByOrNull { it.refreshRate }
+            val target = preferredHz.toFloat()
+            return candidates.minByOrNull { abs(it.refreshRate - target) }
         }
 
         private val LAUNCHER_SCRIPT =
@@ -389,9 +569,9 @@ class DesktopManager(
             set ${'$'}alt Mod1
             set ${'$'}term foot
             set ${'$'}menu fuzzel --config /root/.local/state/omarchy/current/theme/fuzzel.ini
-            set ${'$'}browser sh -c 'if command -v chromium >/dev/null 2>&1; then exec chromium --no-sandbox --ozone-platform=wayland; elif command -v firefox >/dev/null 2>&1; then exec firefox; else exec xdg-open https://; fi'
+            set ${'$'}browser sh -c 'if command -v chromium >/dev/null 2>&1; then exec chromium --no-sandbox --ozone-platform=wayland; elif command -v firefox >/dev/null 2>&1; then exec firefox; elif command -v falkon >/dev/null 2>&1; then exec falkon; elif command -v epiphany >/dev/null 2>&1; then exec epiphany; elif command -v qutebrowser >/dev/null 2>&1; then exec qutebrowser; elif command -v netsurf >/dev/null 2>&1; then exec netsurf; else exec xdg-open https://; fi'
 
-            font pango:JetBrainsMono Nerd Font 10
+            font pango:JetBrainsMono Nerd Font 11
             xwayland enable
 
             gaps inner 6
@@ -402,6 +582,7 @@ class DesktopManager(
             floating_modifier ${'$'}mod normal
 
             include /root/.local/state/omarchy/current/theme/sway.colors
+            include /root/.local/state/omarchy/current/theme/sway.output
 
             exec_always sh -c 'bg=/root/.local/state/omarchy/current/background; if [ -f "${'$'}bg" ] && command -v awww-daemon >/dev/null 2>&1; then mkdir -p /root/.cache/awww; pgrep -x awww-daemon >/dev/null || awww-daemon >/dev/null 2>&1 & sleep 0.3; awww img "${'$'}bg" --transition-type fade --transition-duration 0.4 >/dev/null 2>&1; fi'
             exec_always sh -c 'pkill -x waybar 2>/dev/null; sleep 0.1; waybar -c /root/.config/omarchy-desktop/waybar.jsonc -s /root/.local/state/omarchy/current/theme/waybar.css &'
@@ -414,6 +595,7 @@ class DesktopManager(
             bindsym ${'$'}mod+d exec ${'$'}menu
             bindsym ${'$'}mod+w kill
             bindsym ${'$'}mod+q kill
+            bindsym ${'$'}alt+q kill
             bindsym ${'$'}mod+b exec ${'$'}browser
             bindsym ${'$'}mod+t exec ${'$'}term -e btop
             bindsym ${'$'}mod+f fullscreen toggle
@@ -480,7 +662,7 @@ class DesktopManager(
             {
               "layer": "top",
               "position": "top",
-              "height": 28,
+              "height": 30,
               "spacing": 8,
               "modules-left": ["custom/omarchy", "sway/workspaces", "sway/mode"],
               "modules-center": ["clock"],
@@ -509,7 +691,8 @@ class DesktopManager(
               },
               "memory": {
                 "interval": 5,
-                "format": "MEM {percentage}%"
+                "format": "MEM {used:0.1f}G",
+                "tooltip-format": "RAM {used:0.1f}G / {total:0.1f}G ({percentage}%)\nAvail {avail:0.1f}G"
               },
               "battery": {
                 "bat": "battery",

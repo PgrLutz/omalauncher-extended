@@ -107,8 +107,10 @@ setup_mounts() {
   fi
 
   # Android /dev is a shared mount; a private tmpfs with copied/mknod device nodes avoids toybox losetup and host propagation.
+  fresh_dev=0
   if ! is_mounted "$ROOTFS/dev"; then
     if mount -t tmpfs -o mode=755,nosuid tmpfs "$ROOTFS/dev" 2>>"$LOG_FILE"; then
+      fresh_dev=1
       ln -sfn /proc/self/fd "$ROOTFS/dev/fd" 2>/dev/null || true
       ln -sfn /proc/self/fd/0 "$ROOTFS/dev/stdin" 2>/dev/null || true
       ln -sfn /proc/self/fd/1 "$ROOTFS/dev/stdout" 2>/dev/null || true
@@ -122,7 +124,7 @@ setup_mounts() {
         [ -b "$lp" ] && [ ! -e "$ROOTFS/dev/${lp#/dev/block/}" ] && cp -a "$lp" "$ROOTFS/dev/${lp#/dev/block/}" 2>/dev/null || true
       done
       mkdir -p /dev/bus "$ROOTFS/dev/bus" 2>/dev/null || true
-      is_mounted "$ROOTFS/dev/bus" || mount -o bind /dev/bus "$ROOTFS/dev/bus" 2>>"$LOG_FILE" || true
+      mount -o bind /dev/bus "$ROOTFS/dev/bus" 2>>"$LOG_FILE" || true
       [ -c "$ROOTFS/dev/null" ] || mknod -m 666 "$ROOTFS/dev/null" c 1 3 2>>"$LOG_FILE" || true
       [ -c "$ROOTFS/dev/zero" ] || mknod -m 666 "$ROOTFS/dev/zero" c 1 5 2>>"$LOG_FILE" || true
       [ -c "$ROOTFS/dev/full" ] || mknod -m 666 "$ROOTFS/dev/full" c 1 7 2>>"$LOG_FILE" || true
@@ -140,7 +142,7 @@ setup_mounts() {
   fi
 
   mkdir -p "$ROOTFS/dev/pts" "$ROOTFS/dev/shm" 2>/dev/null || true
-  if ! is_mounted "$ROOTFS/dev/pts"; then
+  if [ "$fresh_dev" = "1" ] || [ ! -e "$ROOTFS/dev/pts/ptmx" ] || ! is_mounted "$ROOTFS/dev/pts"; then
     mount -o bind /dev/pts "$ROOTFS/dev/pts" 2>>"$LOG_FILE" || {
       log_err "failed to bind /dev/pts -> $ROOTFS/dev/pts"
       return 1
@@ -148,7 +150,11 @@ setup_mounts() {
   fi
 
   bind_dir "$TMP_DIR" "$ROOTFS/tmp" 2 || return 1
-  bind_dir "$TMP_DIR" "$ROOTFS/dev/shm" 0 || true
+  if [ "$fresh_dev" = "1" ]; then
+    mount -o bind "$TMP_DIR" "$ROOTFS/dev/shm" 2>>"$LOG_FILE" || true
+  else
+    bind_dir "$TMP_DIR" "$ROOTFS/dev/shm" 0 || true
+  fi
   # Wayland and XDG clients expect XDG_RUNTIME_DIR to stay 0700 rather than group-writable.
   bind_dir "$RUNTIME_DIR" "$ROOTFS/run/user/0" 0 || return 1
 

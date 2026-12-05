@@ -6,6 +6,8 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.KeyEvent
+import android.view.PointerIcon as AndroidPointerIcon
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager as AndroidWindowManager
@@ -35,6 +37,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,6 +77,8 @@ class DesktopActivity : ComponentActivity() {
         window.addFlags(AndroidWindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applySystemBars(this, Palette.isLight)
         enterImmersive()
+        hideSystemPointer()
+        applyDisplayRefreshRate(runtime.desktop.activeModeId, runtime.desktop.activeRefreshRate)
         runtime.desktop.onCloseActivity = {
             if (!isFinishing && !isDestroyed) finishAndRemoveTask()
         }
@@ -87,6 +94,27 @@ class DesktopActivity : ComponentActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
+    private fun hideSystemPointer() {
+        window.decorView.pointerIcon = AndroidPointerIcon.getSystemIcon(this, AndroidPointerIcon.TYPE_NULL)
+    }
+
+    private fun applyDisplayRefreshRate(
+        modeId: Int,
+        refreshRate: Float,
+    ) {
+        val attrs = window.attributes
+        val changed = attrs.preferredDisplayModeId != modeId || attrs.preferredRefreshRate != refreshRate
+        if (!changed) return
+        attrs.preferredDisplayModeId = modeId
+        attrs.preferredRefreshRate = refreshRate
+        window.attributes = attrs
+    }
+
+    private fun claimKeyboardFocus() {
+        runtime.keyboard.target = null
+        runtime.desktop.window?.let(runtime.wm::focus)
+    }
+
     private fun currentDisplayId(): Int =
         (if (Build.VERSION.SDK_INT >= 30) display else window.decorView.display)?.displayId ?: Display.DEFAULT_DISPLAY
 
@@ -97,12 +125,17 @@ class DesktopActivity : ComponentActivity() {
         val error = desktop.lastError
         val displayId = currentDisplayId()
         val external = displayId != Display.DEFAULT_DISPLAY
+        val modeId = desktop.activeModeId
+        val refreshHz = desktop.activeRefreshRate
         LaunchedEffect(toplevel) {
-            if (toplevel != null) runtime.wm.focus(toplevel)
+            if (toplevel != null) claimKeyboardFocus()
+        }
+        LaunchedEffect(modeId, refreshHz) {
+            applyDisplayRefreshRate(modeId, refreshHz)
         }
         Box(Modifier.fillMaxSize().background(Palette.background)) {
             if (toplevel != null) {
-                DesktopSurface(toplevel, external)
+                DesktopSurface(toplevel, external, refreshHz)
             } else {
                 Column(
                     Modifier.align(Alignment.Center).padding(24.dp),
@@ -135,23 +168,33 @@ class DesktopActivity : ComponentActivity() {
     private fun DesktopSurface(
         toplevel: XdgToplevel,
         external: Boolean,
+        refreshHz: Float,
     ) {
+        val context = LocalContext.current
         var sink by remember { mutableStateOf<KeyboardSink?>(null) }
         val background = Palette.background.toArgb()
         val displayId = currentDisplayId()
-        Box(Modifier.fillMaxSize()) {
+        val hiddenPointer =
+            remember(context) {
+                PointerIcon(AndroidPointerIcon.getSystemIcon(context, AndroidPointerIcon.TYPE_NULL))
+            }
+        Box(Modifier.fillMaxSize().pointerHoverIcon(hiddenPointer, overrideDescendants = true)) {
             AndroidView(
                 factory = { KeyboardSink(it, runtime.keyboard).also { v -> sink = v } },
                 modifier = Modifier.size(1.dp),
             )
             AndroidView(
-                factory = { context -> DesktopSurfaceView(context, runtime, toplevel, displayId) },
-                update = { it.background = background },
+                factory = { ctx -> DesktopSurfaceView(ctx, runtime, toplevel, displayId, refreshHz) },
+                update = {
+                    it.background = background
+                    it.setRefreshRate(refreshHz)
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
                 Modifier
                     .fillMaxSize()
+                    .pointerHoverIcon(hiddenPointer, overrideDescendants = true)
                     .linuxWindowInput(runtime.wm, toplevel) {
                         if (!external) sink?.takeUnless { it.showing }?.show()
                     },
@@ -181,14 +224,17 @@ class DesktopActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         enterImmersive()
-        runtime.desktop.window?.let(runtime.wm::focus)
+        hideSystemPointer()
+        applyDisplayRefreshRate(runtime.desktop.activeModeId, runtime.desktop.activeRefreshRate)
+        claimKeyboardFocus()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             enterImmersive()
-            runtime.desktop.window?.let(runtime.wm::focus)
+            hideSystemPointer()
+            claimKeyboardFocus()
         }
     }
 
@@ -212,7 +258,12 @@ class DesktopActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (runtime.desktop.window != null && runtime.keyboard.handle(event)) return true
+        val toplevel = runtime.desktop.window
+        if (toplevel != null) {
+            if (runtime.keyboard.target != null) runtime.keyboard.target = null
+            if (runtime.wm.focused !== toplevel) runtime.wm.focus(toplevel)
+            if (runtime.keyboard.handle(event)) return true
+        }
         return super.dispatchKeyEvent(event)
     }
 }
@@ -222,14 +273,26 @@ private class DesktopSurfaceView(
     private val runtime: Runtime,
     private val window: XdgToplevel,
     private val displayId: Int,
+    initialRefreshHz: Float,
 ) : SurfaceView(context),
     SurfaceHolder.Callback {
-    private val renderer = WindowRenderer(runtime.server, window)
+    private val renderer = WindowRenderer(runtime.server, window).apply { maxRefreshHz = initialRefreshHz }
+    private var attachedSurface: Surface? = null
 
     var background by renderer::background
 
     init {
+        pointerIcon = AndroidPointerIcon.getSystemIcon(context, AndroidPointerIcon.TYPE_NULL)
         holder.addCallback(this)
+    }
+
+    fun setRefreshRate(hz: Float) {
+        val clamped = hz.coerceIn(30f, 240f)
+        renderer.maxRefreshHz = clamped
+        val surface = attachedSurface ?: return
+        if (Build.VERSION.SDK_INT >= 30 && surface.isValid) {
+            runCatching { surface.setFrameRate(clamped, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -251,10 +314,15 @@ private class DesktopSurfaceView(
         width: Int,
         height: Int,
     ) {
+        attachedSurface = holder.surface
         renderer.visibleHeight = height
         renderer.attach(holder.surface, width, height)
         runtime.desktop.applySurfaceSize(width, height, display?.displayId ?: displayId)
+        setRefreshRate(runtime.desktop.activeRefreshRate)
     }
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) = renderer.detach()
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        attachedSurface = null
+        renderer.detach()
+    }
 }

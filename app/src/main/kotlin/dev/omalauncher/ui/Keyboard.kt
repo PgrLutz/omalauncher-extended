@@ -451,6 +451,7 @@ private val impliedModifiers =
         Triple(KeyEvent.META_SHIFT_ON, Keys.KEY_LEFTSHIFT, Keys.KEY_RIGHTSHIFT),
         Triple(KeyEvent.META_CTRL_ON, Keys.KEY_LEFTCTRL, Keys.KEY_RIGHTCTRL),
         Triple(KeyEvent.META_ALT_ON, Keys.KEY_LEFTALT, Keys.KEY_RIGHTALT),
+        Triple(KeyEvent.META_META_ON, Keys.KEY_LEFTMETA, Keys.KEY_RIGHTMETA),
     )
 
 private val volumeKeys = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)

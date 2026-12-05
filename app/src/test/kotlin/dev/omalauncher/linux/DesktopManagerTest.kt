@@ -7,18 +7,47 @@ import org.junit.Test
 
 class DesktopManagerTest {
     @Test
-    fun autoScalePicksOneFor1080pAnd1440pAndTwoFor4k() {
-        assertEquals(1, DesktopManager.computeScale(0, 1920, 1080))
-        assertEquals(1, DesktopManager.computeScale(0, 2560, 1440))
-        assertEquals(2, DesktopManager.computeScale(0, 3840, 2160))
-        assertEquals(2, DesktopManager.computeScale(0, 2160, 3840))
+    fun autoScalePicksFractionalFor1080pAndTwoFor4k() {
+        assertEquals(1.0, DesktopManager.computeScale(0.0, 1280, 720), 0.001)
+        assertEquals(1.25, DesktopManager.computeScale(0.0, 1920, 1080), 0.001)
+        assertEquals(1.25, DesktopManager.computeScale(0.0, 2560, 1440), 0.001)
+        assertEquals(2.0, DesktopManager.computeScale(0.0, 3840, 2160), 0.001)
+        assertEquals(2.0, DesktopManager.computeScale(0.0, 2160, 3840), 0.001)
     }
 
     @Test
-    fun explicitScaleOverridesAuto() {
-        assertEquals(1, DesktopManager.computeScale(1, 3840, 2160))
-        assertEquals(2, DesktopManager.computeScale(2, 1920, 1080))
-        assertEquals(3, DesktopManager.computeScale(3, 1920, 1080))
+    fun explicitAndSplitScalingWork() {
+        assertEquals(1.5, DesktopManager.computeScale(1.5, 1920, 1080), 0.001)
+        assertEquals(1, DesktopManager.hostScaleFor(1.25))
+        assertEquals(1.25, DesktopManager.swayScaleFor(1.25), 0.001)
+        assertEquals(2, DesktopManager.hostScaleFor(2.0))
+        assertEquals(1.0, DesktopManager.swayScaleFor(2.0), 0.001)
+        assertEquals("1.25", DesktopManager.formatScale(1.25))
+        assertEquals("1.5", DesktopManager.formatScale(1.5))
+        assertEquals("2", DesktopManager.formatScale(2.0))
+    }
+
+    @Test
+    fun pickModeChoosesHighestOrRequestedRefreshRate() {
+        val display =
+            ExternalDisplay(
+                id = 10,
+                name = "KG271",
+                width = 1920,
+                height = 1080,
+                refreshRate = 60f,
+                supportedModes =
+                    listOf(
+                        DisplayModeInfo(1, 1920, 1080, 60f),
+                        DisplayModeInfo(2, 1920, 1080, 120f),
+                        DisplayModeInfo(3, 1920, 1080, 144f),
+                        DisplayModeInfo(4, 1280, 720, 60f),
+                    ),
+            )
+        assertEquals(3, DesktopManager.pickMode(display, 0)?.modeId)
+        assertEquals(1, DesktopManager.pickMode(display, 60)?.modeId)
+        assertEquals(2, DesktopManager.pickMode(display, 120)?.modeId)
+        assertEquals(3, DesktopManager.pickMode(display, 144)?.modeId)
     }
 
     @Test
@@ -44,6 +73,7 @@ class DesktopManagerTest {
         assertTrue(waybar.contains("window#waybar"))
 
         val fuzzel = DesktopTheme.fuzzelIni(colors)
+        assertTrue(fuzzel.contains("terminal=foot -e"))
         assertTrue(fuzzel.contains("background=111c18f2"))
         assertTrue(fuzzel.contains("border=509475ff"))
 

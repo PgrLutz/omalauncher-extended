@@ -126,7 +126,7 @@ class PhoneBridge(
                     "unfreeze" -> withContext(Dispatchers.IO) { setFrozen(args.getOrNull(1), frozen = false) }
                     "toggle" -> withContext(Dispatchers.IO) { toggleSystem(args.getOrNull(1), args.getOrNull(2)) }
                     "root" -> withContext(Dispatchers.IO) { rootStatus(args.getOrNull(1)) }
-                    "desktop" -> desktopCommand(args.getOrNull(1))
+                    "desktop" -> desktopCommand(args.getOrNull(1), args.getOrNull(2))
                     else -> Answer.Usage("unknown command '${args[0]}'")
                 }
             } catch (e: Exception) {
@@ -460,7 +460,10 @@ class PhoneBridge(
         }
     }
 
-    private suspend fun desktopCommand(action: String?): Answer {
+    private suspend fun desktopCommand(
+        action: String?,
+        arg: String?,
+    ): Answer {
         val mgr = desktop()
         return when (action?.lowercase()) {
             null, "", "status" -> Answer.Ok(mgr.statusJson())
@@ -472,7 +475,25 @@ class PhoneBridge(
                 withContext(Dispatchers.Main) { mgr.stop() }
                 Answer.Ok(mgr.statusJson())
             }
-            else -> Answer.Usage("desktop: start, stop, or status")
+            "scale" -> {
+                val parsed =
+                    when (arg?.lowercase()) {
+                        "auto", "0" -> 0.0
+                        else -> arg?.toDoubleOrNull()?.takeIf { it in 0.5..3.0 }
+                    } ?: return Answer.Usage("desktop scale: auto or 0.5 to 3.0")
+                withContext(Dispatchers.Main) { mgr.setScale(parsed) }
+                Answer.Ok(mgr.statusJson())
+            }
+            "hz", "refresh" -> {
+                val parsed =
+                    when (arg?.lowercase()) {
+                        "auto", "0" -> 0
+                        else -> arg?.toIntOrNull()?.takeIf { it in 24..240 }
+                    } ?: return Answer.Usage("desktop hz: auto or 24 to 240")
+                withContext(Dispatchers.Main) { mgr.setRefreshRate(parsed) }
+                Answer.Ok(mgr.statusJson())
+            }
+            else -> Answer.Usage("desktop: start, stop, status, scale <val>, or hz <val>")
         }
     }
 

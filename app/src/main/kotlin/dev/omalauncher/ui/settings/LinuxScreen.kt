@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,9 +36,12 @@ import dev.omalauncher.Runtime
 import dev.omalauncher.R
 import dev.omalauncher.linux.KernelSu
 import dev.omalauncher.linux.AGENTS
+import dev.omalauncher.linux.DesktopManager
 import dev.omalauncher.linux.JobState
 import dev.omalauncher.linux.LinuxState
 import dev.omalauncher.theme.Style
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -326,15 +330,26 @@ private fun DesktopRow(runtime: Runtime) {
     val installed = desktop.installed
     val autoStart = runtime.style.style[Style.DESKTOP_AUTO_START]
     val scalePref = runtime.style.style[Style.DESKTOP_SCALE]
+    val hzPref = runtime.style.style[Style.DESKTOP_REFRESH_RATE]
+    val hzOptions = desktop.availableRefreshRates(ext)
+    val effectiveHz =
+        if (running) {
+            desktop.activeRefreshRate.roundToInt()
+        } else {
+            ext?.let { DesktopManager.pickMode(it, hzPref)?.refreshRate?.roundToInt() ?: it.refreshRate.roundToInt() }
+                ?: hzOptions.maxOrNull()
+                ?: 60
+        }
+    val activeScaleText = DesktopManager.formatScale(desktop.activeEffectiveScale)
     val status =
         when {
             installState is JobState.Working -> stringResource(R.string.linux_job_working, stringResource(installState.action))
             running && ext != null && desktop.activeDisplayId == ext.id ->
-                stringResource(R.string.linux_desktop_running_hdmi, ext.name, ext.width, ext.height, desktop.activeScale)
-            running -> stringResource(R.string.linux_desktop_running_phone, desktop.activeScale)
+                stringResource(R.string.linux_desktop_running_hdmi, ext.name, ext.width, ext.height, effectiveHz, activeScaleText)
+            running -> stringResource(R.string.linux_desktop_running_phone, activeScaleText)
             !installed -> stringResource(R.string.linux_desktop_not_installed)
             desktop.lastError != null -> desktop.lastError.orEmpty()
-            ext != null -> stringResource(R.string.linux_desktop_connected, ext.name, ext.width, ext.height)
+            ext != null -> stringResource(R.string.linux_desktop_connected, ext.name, ext.width, ext.height, effectiveHz)
             else -> stringResource(R.string.linux_desktop_ready)
         }
     val statusColor =
@@ -359,22 +374,41 @@ private fun DesktopRow(runtime: Runtime) {
             }
         }
         if (installed) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 BracketAction(
                     stringResource(if (autoStart) R.string.linux_desktop_auto_on else R.string.linux_desktop_auto_off),
                     if (autoStart) Palette.green else Palette.muted,
                     Modifier.passesKeys(),
                 ) { runtime.style.update { it.with(Style.DESKTOP_AUTO_START, !autoStart) } }
                 val scaleLabel =
-                    if (scalePref == 0) {
+                    if (scalePref <= 0.0) {
                         stringResource(R.string.linux_desktop_scale_auto)
                     } else {
-                        stringResource(R.string.linux_desktop_scale_value, scalePref)
+                        stringResource(R.string.linux_desktop_scale_value, DesktopManager.formatScale(scalePref))
                     }
                 BracketAction(scaleLabel, Palette.accent, Modifier.passesKeys()) {
-                    runtime.style.update { it.with(Style.DESKTOP_SCALE, (scalePref + 1) % 4) }
+                    val presets = DesktopManager.SCALE_PRESETS
+                    val idx = presets.indexOfFirst { abs(it - scalePref) < 0.05 }
+                    val next = presets[(idx + 1) % presets.size]
+                    desktop.setScale(next)
+                }
+                val hzChoices = listOf(0) + hzOptions
+                val hzLabel =
+                    if (hzPref <= 0) {
+                        stringResource(R.string.linux_desktop_hz_auto, effectiveHz)
+                    } else {
+                        stringResource(R.string.linux_desktop_hz_value, hzPref)
+                    }
+                BracketAction(hzLabel, Palette.accent, Modifier.passesKeys()) {
+                    val idx = hzChoices.indexOfFirst { it == hzPref }
+                    val next = hzChoices[(idx + 1) % hzChoices.size]
+                    desktop.setRefreshRate(next)
                 }
             }
+            BasicText(
+                stringResource(R.string.linux_desktop_hint),
+                style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small),
+            )
         }
         JobLog(installState)
     }

@@ -261,6 +261,9 @@ class Runtime(
         scope.launch {
             snapshotFlow { style.style[Style.AGENT_STATUS] }.drop(1).collect { agentStatus.styleChanged() }
         }
+        scope.launch {
+            snapshotFlow { style.style[Style.DESKTOP_SCALE] to style.style[Style.DESKTOP_REFRESH_RATE] }.drop(1).collect { desktop.onStyleChanged() }
+        }
         androidApps.iconsFirst = {
             usage.recent.take(20).filter { it.startsWith("a:") }.mapTo(HashSet()) { it.substringAfter(':') } + widgets.shortcuts.items.mapNotNull(::androidKeyOf)
         }

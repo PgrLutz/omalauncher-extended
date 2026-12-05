@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         away = false
-        runtime.wm.focus(null)
+        if (runtime.wm.focused == null || runtime.wm.focused !== runtime.desktop.window) runtime.wm.focus(null)
         runtime.keyboard.imagePicker = imagePicker
         asks.resumed(runtime)
         removeStaleWindowTasks()

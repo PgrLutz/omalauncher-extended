@@ -52,7 +52,7 @@ object DesktopTheme {
               border: none;
               border-radius: 0;
               font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
-              font-size: 12px;
+              font-size: 13px;
               min-height: 0;
             }
 
@@ -65,11 +65,11 @@ object DesktopTheme {
             #custom-omarchy {
               color: @accent;
               padding: 0 12px;
-              font-size: 14px;
+              font-size: 15px;
             }
 
             #workspaces button {
-              padding: 0 8px;
+              padding: 0 9px;
               color: @muted;
               background: transparent;
             }
@@ -130,7 +130,8 @@ object DesktopTheme {
         val accent = bare(pick(colors, "accent", pick(colors, "blue", "#509475")))
         return """
             [main]
-            font=JetBrainsMono Nerd Font:size=12
+            terminal=foot -e
+            font=JetBrainsMono Nerd Font:size=13
             prompt="❯ "
             width=44
             lines=12
@@ -159,7 +160,7 @@ object DesktopTheme {
         val fg = pick(colors, "foreground", "#d6d5bc")
         val accent = pick(colors, "accent", pick(colors, "blue", "#509475"))
         return """
-            font=JetBrainsMono Nerd Font 10
+            font=JetBrainsMono Nerd Font 11
             background-color=${bg}ee
             text-color=$fg
             border-color=$accent

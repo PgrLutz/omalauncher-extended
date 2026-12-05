@@ -65,6 +65,9 @@ class WindowRenderer(
     @Volatile
     var visibleHeight = 0
 
+    @Volatile
+    var maxRefreshHz = 60f
+
     private var drawn: List<Layer> = emptyList()
 
     @Volatile
@@ -116,7 +119,13 @@ class WindowRenderer(
     }
 
     private fun frame(nanos: Long) {
-        if (nanos - lastFrame < MIN_INTERVAL) {
+        val minInterval =
+            if (maxRefreshHz <= 60.5f) {
+                MIN_INTERVAL
+            } else {
+                (1_000_000_000L / maxRefreshHz.coerceIn(60f, 240f) * 3f / 4f).toLong()
+            }
+        if (nanos - lastFrame < minInterval) {
             choreographer?.postFrameCallback(callback)
             return
         }
