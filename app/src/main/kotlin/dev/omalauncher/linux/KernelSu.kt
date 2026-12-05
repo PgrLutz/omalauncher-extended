@@ -182,8 +182,15 @@ object KernelSu {
                 "pm grant $pkg android.permission.READ_PHONE_STATE 2>/dev/null || true",
                 "pm grant $pkg android.permission.ACCESS_FINE_LOCATION 2>/dev/null || true",
                 "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION 2>/dev/null || true",
+                "pm grant $pkg android.permission.ACTIVITY_RECOGNITION 2>/dev/null || true",
+                "appwidget grantbind --package $pkg --user 0 2>/dev/null || true",
             ).joinToString("; ")
         return exec(script, timeoutSeconds = 10).ok
+    }
+
+    fun grantAppWidgetBind(packageName: String): Boolean {
+        if (!available() || !VALID_PKG.matches(packageName)) return false
+        return exec("appwidget grantbind --package ${shellQuote(packageName)} --user 0", timeoutSeconds = 5).ok
     }
 
     fun pmInstall(hostApk: File): RootResult {

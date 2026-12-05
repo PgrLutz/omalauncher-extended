@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Widgets' android.calendar, only after a tap on calendar("request"). -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Widgets' android.steps, only after a tap on steps("request"). -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <!-- Widgets' android.calls (a phone app's contacts, and calling back), only after a tap on calls("request"). The
          call log is read by the foss build only: src/foss/AndroidManifest.xml. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -78,6 +80,15 @@
         <intent>
             <action android:name="com.google.android.googlequicksearchbox.MUSIC_SEARCH" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="google" android:host="lens" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="googleapp" android:host="lens" />
+        </intent>
+        <package android:name="com.google.ar.lens" />
     </queries>
 
     <application

@@ -150,6 +150,8 @@ class WidgetAsks(
     private val readSms = AskPermission(activity, Manifest.permission.READ_SMS, orSettings = true)
     private val sendSms = AskPermission(activity, Manifest.permission.SEND_SMS)
 
+    private val activityRecognition = AskPermission(activity, Manifest.permission.ACTIVITY_RECOGNITION, orSettings = true)
+
     // Asked for only from Android 12 on: before it, an install-time permission covers AirPods, which then never ask.
     @SuppressLint("InlinedApi")
     private val bluetooth = AskPermission(activity, Manifest.permission.BLUETOOTH_CONNECT, orSettings = true)
@@ -168,6 +170,8 @@ class WidgetAsks(
         runtime.widgets.calls.recheck()
         runtime.widgets.sms.ask = ::askSms
         runtime.widgets.sms.recheck()
+        runtime.widgets.steps.ask = activityRecognition::ask
+        runtime.widgets.steps.recheck()
     }
 
     private fun askSms(
@@ -199,5 +203,6 @@ class WidgetAsks(
         runtime.widgets.volume.ask = null
         runtime.widgets.calls.ask = null
         runtime.widgets.sms.ask = null
+        runtime.widgets.steps.ask = null
     }
 }

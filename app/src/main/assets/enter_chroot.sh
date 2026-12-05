@@ -113,7 +113,7 @@ setup_mounts() {
       ln -sfn /proc/self/fd/0 "$ROOTFS/dev/stdin" 2>/dev/null || true
       ln -sfn /proc/self/fd/1 "$ROOTFS/dev/stdout" 2>/dev/null || true
       ln -sfn /proc/self/fd/2 "$ROOTFS/dev/stderr" 2>/dev/null || true
-      for n in null zero full random urandom tty ptmx ashmem kgsl-3d0 ion tun dri dma_heap kvm vhost-vsock fuse loop-control; do
+      for n in null zero full random urandom tty ptmx ashmem mali0 kgsl-3d0 ion tun dri dma_heap kvm vhost-vsock fuse loop-control; do
         copy_dev_node "$n"
       done
       mkdir -p "$ROOTFS/dev/net" 2>/dev/null || true
@@ -204,6 +204,10 @@ setup_mounts() {
 
 if [ ! -e "$ROOTFS/dev/.omalauncher-ready" ] || [ ! -e "$ROOTFS/proc/self" ]; then
   setup_mounts || exit 1
+else
+  for n in mali0 kgsl-3d0; do
+    [ -e "/dev/$n" ] && [ ! -e "$ROOTFS/dev/$n" ] && copy_dev_node "$n"
+  done
 fi
 
 CHROOT_BIN=/system/bin/chroot

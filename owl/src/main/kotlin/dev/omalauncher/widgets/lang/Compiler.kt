@@ -818,6 +818,7 @@ class Compiler private constructor(
                 if (e.name == "sms") commands += SMS_COMMAND
                 if (e.name == "airpods") commands += AIRPODS_COMMAND
                 if (e.name == "motion") commands += "read how the phone is tilted while it shows"
+                if (e.name == "steps") commands += "read the phone's step counter, once you allow it"
                 if (e.name == "windows") commands += "read the open Linux windows (names and titles)"
                 Global.Source(d.name, "android.${e.name}", null, (every ?: 60.0).coerceAtLeast(1.0), false, 0)
             }

@@ -146,10 +146,20 @@ internal fun PromptBar(
         state.closeNow()
     }
 
+    fun search(query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        SearchIntents.openGoogleSearch(context, q)
+        state.query = ""
+        focusManager.clearFocus()
+        keyboard?.hide()
+        state.closeNow()
+    }
+
     fun drawer() = if (panelShown) runtime.widgets.drawerPanel()?.let { runtime.widgets.panelInstance(it)?.second } else null
 
     fun submit() {
-        if (drawer()?.submit(text) == true) state.query = "" else send(text)
+        if (drawer()?.submit(text) == true) state.query = "" else search(text)
     }
 
     fun drawerKey(key: String) = drawer()?.key(key) == true
@@ -158,17 +168,15 @@ internal fun PromptBar(
 
     fun manageAgents() = if (linux) state.show(SettingsPage.Agents) else offerLinux()
 
-    var sendWhenDone by remember { mutableStateOf(false) }
-
     fun listen(hold: Boolean) {
         focusManager.clearFocus()
         keyboard?.hide()
-        sendWhenDone = hold
         val typed = text
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         speech.start(hold) { heard ->
             val full = listOf(typed, heard).filter { it.isNotBlank() }.joinToString(" ") { it.trim() }
-            if (sendWhenDone && heard.isNotEmpty()) send(full) else state.query = full
+            state.query = full
+            if (full.isNotEmpty() && !panelShown) state.open()
         }
     }
 
@@ -284,8 +292,8 @@ internal fun PromptBar(
                     maxLines = 5,
                     textStyle = Mono.copy(fontSize = TextSize.Item, color = if (listening) Palette.accent else Palette.foreground),
                     cursorBrush = SolidColor(Palette.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { submit() }),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
                     modifier =
                         Modifier
                             .weight(1f)
@@ -324,8 +332,7 @@ internal fun PromptBar(
                             val hint =
                                 when {
                                     listening -> stringResource(R.string.prompt_listening)
-                                    !linux || agent == null -> stringResource(R.string.prompt_hint_apps)
-                                    else -> stringResource(R.string.prompt_hint_ask, agent.bin)
+                                    else -> stringResource(R.string.prompt_hint_search)
                                 }
                             BasicText(hint, style = Mono.copy(color = Palette.muted, fontSize = TextSize.Item), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -333,11 +340,16 @@ internal fun PromptBar(
                         }
                     },
                 )
-                val enter = drawer()?.enterHint() ?: stringResource(R.string.prompt_enter_ask)
-                if (text.isNotBlank() && !listening && enter.isNotEmpty()) {
+                val enter = drawer()?.enterHint() ?: stringResource(R.string.prompt_enter_search)
+                if (text.isNotBlank() && !listening) {
+                    if (enter.isNotEmpty()) {
+                        Box(
+                            Modifier.clickable(onClick = ::submit).padding(horizontal = 8.dp, vertical = 12.dp),
+                        ) { BasicText(enter, style = Mono.copy(color = Palette.accent)) }
+                    }
                     Box(
-                        Modifier.clickable(onClick = ::submit).padding(horizontal = 10.dp, vertical = 12.dp),
-                    ) { BasicText(enter, style = Mono.copy(color = Palette.accent)) }
+                        Modifier.clickable { send(text) }.padding(horizontal = 6.dp, vertical = 12.dp),
+                    ) { BasicText(stringResource(R.string.prompt_ask_action), style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small)) }
                 }
                 if (LauncherStyle.barSearchActions && text.isEmpty() && !listening) {
                     QuickSearchButton(

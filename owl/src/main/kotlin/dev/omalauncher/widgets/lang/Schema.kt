@@ -140,7 +140,7 @@ internal val SINCE =
         mapOf("Input.font" to 29) +
         listOf("android.calls", "calls").associateWith { 29 } +
         mapOf("paste" to 29) +
-        listOf("android.sms", "sms", "search").associateWith { 29 }
+        listOf("android.sms", "sms", "search", "android.steps", "steps").associateWith { 29 }
 
 internal const val RTL_LEVEL = 27
 
@@ -255,9 +255,9 @@ internal val TRIGGER_PARAMS = mapOf("on" to listOf("value", "old"))
 val SPEECH_ANYWHERE = setOf("stop", "cancel")
 
 /** Asked for only from a tap, never a press or a trigger: the compiler and WidgetInstance both check. */
-val ASKS = setOf("location", "calendar", "airpods", "volume", "calls", "sms")
+val ASKS = setOf("location", "calendar", "airpods", "volume", "calls", "sms", "steps")
 
-internal val ANDROID = setOf("battery", "device", "media", "notifications", "volume", "system", "network", "power", "sim", "alarm", "modes", "apps", "agents", "recent", "drawer", "modifiers", "speech", "location", "airpods", "calendar", "motion", "strip", "windows", "settings", "calls", "sms")
+internal val ANDROID = setOf("battery", "device", "media", "notifications", "volume", "system", "network", "power", "sim", "alarm", "modes", "apps", "agents", "recent", "drawer", "modifiers", "speech", "location", "airpods", "calendar", "motion", "strip", "windows", "settings", "calls", "sms", "steps")
 
 internal class Words(
     val words: Set<String>,
@@ -335,6 +335,7 @@ internal val ACTION_WORDS =
         "speech" to setOf("start", "stop", "toggle", "cancel").let { Words(it, "speech takes ${it.joinToString()}; what's heard is in source x = android.speech") },
         "latch" to KeyNames.latches.toSet().let { Words(it, "latch takes ${it.joinToString()}, and optionally once, locked or off") },
         "location" to setOf("request").let { Words(it, "location takes request; where the phone is is in source x = android.location") },
+        "steps" to setOf("request").let { Words(it, "steps takes request; today's steps are in source x = android.steps") },
         "calendar" to
             Words(
                 setOf("request", "open"),

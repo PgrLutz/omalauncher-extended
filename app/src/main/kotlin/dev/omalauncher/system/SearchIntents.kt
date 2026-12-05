@@ -73,8 +73,11 @@ object SearchIntents {
     fun openGoogleLens(context: Context): Boolean =
         tryStart(
             context,
+            Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage(GOOGLE_PKG),
+            Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")),
+            Intent().setClassName(GOOGLE_PKG, "com.google.android.apps.lens.MainActivity"),
+            Intent(Intent.ACTION_MAIN).setPackage("com.google.ar.lens"),
             Intent(Intent.ACTION_VIEW, Uri.parse("googleapp://lens")).setPackage(GOOGLE_PKG),
-            Intent(Intent.ACTION_VIEW, Uri.parse("googleapp://lens")),
             Intent(Intent.ACTION_VIEW, Uri.parse("https://lens.google.com/")),
         )
 

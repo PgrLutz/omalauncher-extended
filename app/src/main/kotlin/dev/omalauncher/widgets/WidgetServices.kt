@@ -104,6 +104,7 @@ import dev.omalauncher.widgets.runtime.PhoneSms
 import dev.omalauncher.widgets.runtime.Services
 import dev.omalauncher.widgets.runtime.SettingsIndex
 import dev.omalauncher.widgets.runtime.Sim
+import dev.omalauncher.widgets.runtime.Steps
 import dev.omalauncher.widgets.runtime.Streams
 import dev.omalauncher.widgets.runtime.SystemPanels
 import dev.omalauncher.widgets.runtime.Volume
@@ -184,6 +185,7 @@ class WidgetServices(
     val airpods = AirPods(context, scope)
     val calls = PhoneCalls(context, media)
     val sms = PhoneSms(context)
+    val steps = Steps(context)
     private val panels = SystemPanels(context)
     private val settingsIndex = SettingsIndex(context)
 
@@ -257,6 +259,7 @@ class WidgetServices(
             "calendar" -> runtime.calendar.updates()
             "calls" -> calls.updates()
             "sms" -> sms.updates()
+            "steps" -> steps.updates()
             "settings" -> settingsIndex.updates()
             "airpods" -> airpods.updates()
             "apps" -> snapshotFlow { apps() }.flowOn(Dispatchers.Default)
@@ -647,6 +650,7 @@ class WidgetServices(
             "latch" -> return runtime.keyboard.latch(arg, args.getOrNull(1).textOrNull())
             "pickImages" -> return runtime.keyboard.pickImages()
             "location" -> return runtime.location.request()
+            "steps" -> return steps.request()
             "calendar" ->
                 return when {
                     arg == "request" -> runtime.calendar.request()

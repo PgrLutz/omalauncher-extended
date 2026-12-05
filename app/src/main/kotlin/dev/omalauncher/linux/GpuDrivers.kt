@@ -47,13 +47,14 @@ internal data class GpuDriver(
         "LIBGL_DRIVERS_PATH=/usr/local/omalauncher-mesa/lib/dri",
         "__EGL_VENDOR_LIBRARY_FILENAMES=/usr/local/share/glvnd/egl_vendor.d/50_mesa.json",
     ),
+    val extraEnv: List<String> = emptyList(),
 ) {
     val env: List<String> =
         listOf(
             "VK_ICD_FILENAMES=$icdPath",
             "VK_DRIVER_FILES=$icdPath",
             "MESA_VK_WSI_DEBUG=sw",
-        ) + openGlEnv
+        ) + extraEnv + openGlEnv
 
     val librarySha256: String
         get() = when (val payload = payload) {
@@ -153,6 +154,7 @@ internal object GpuDrivers {
         driverPath = "/usr/local/lib64/libvulkan_panfrost.so",
         icdPath = "/usr/local/share/vulkan/icd.d/panfrost_icd.aarch64.json",
         apiVersion = "1.4.363",
+        extraEnv = listOf("PANVK_KBASE_TILER_IR=0", "PANVK_KBASE_HEAP_CHUNKS=10,400"),
     )
 
     private val turnip = GpuDriver(

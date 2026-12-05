@@ -2489,4 +2489,28 @@ class LangTest {
         assertTrue(browserError("Browser { url: \"https://a.test/\"; onTap: web(\"sideways\") }").contains("web takes back, forward, reload, stop"))
         assertTrue(browserError("Browser { url: \"https://a.test/\"; onTap: web(\"back\", 2) }").contains("web takes 1-1 values"))
     }
+
+    @Test fun androidStepsAskedForOnATap() {
+        val ok =
+            Compiler.compile(
+                """
+                widget "steps" {
+                  meta { owl: 29 }
+                  source s = android.steps
+                  Text { text: "${'$'}{s.today}"; onTap: steps("request") }
+                }
+                """.trimIndent(),
+            )
+        assertTrue(ok.commands.contains("android.steps"))
+        val bad =
+            compileError(
+                """
+                widget "steps" {
+                  meta { owl: 29 }
+                  Text { text: "x"; onTap: steps("request") }
+                }
+                """.trimIndent(),
+            )
+        assertTrue(bad, bad.contains("android.steps"))
+    }
 }

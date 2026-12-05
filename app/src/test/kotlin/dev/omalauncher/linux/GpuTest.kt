@@ -87,6 +87,8 @@ class GpuTest {
         assertTrue(probe.contains("export VK_DRIVER_FILES='/usr/local/share/vulkan/icd.d/panfrost_icd.aarch64.json';"))
         assertTrue(probe.contains("unset LIBGL_ALWAYS_SOFTWARE VK_ICD_FILENAMES VK_DRIVER_FILES"))
         assertTrue(probe.contains("export MESA_VK_WSI_DEBUG='sw';"))
+        assertTrue(probe.contains("export PANVK_KBASE_TILER_IR='0';"))
+        assertTrue(probe.contains("export PANVK_KBASE_HEAP_CHUNKS='10,400';"))
         assertTrue(probe.contains("export GALLIUM_DRIVER='zink';"))
         assertTrue(driver.env.any { it == "GALLIUM_DRIVER=zink" })
         // Stock Mesa drops zink on the shm path and shows black windows.
