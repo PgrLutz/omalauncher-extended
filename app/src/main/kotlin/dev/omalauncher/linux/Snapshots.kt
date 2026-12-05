@@ -106,11 +106,11 @@ class Snapshots(
             val meta = list.firstOrNull { it.id == id } ?: return@withLock false
             val archive = File(File(dir, id), meta.archive)
             if (!archive.isFile) {
-                job = JobState.Failed(R.string.snapshots_job_restoring, listOf("snapshot archive missing"))
+                job = JobState.Failed(listOf("snapshot archive missing"))
                 return@withLock false
             }
             if (proot.filesDir.usableSpace < MIN_FREE_FOR_RESTORE) {
-                job = JobState.Failed(R.string.snapshots_job_restoring, listOf(context.getString(R.string.snapshots_no_space)))
+                job = JobState.Failed(listOf(context.getString(R.string.snapshots_no_space)))
                 return@withLock false
             }
             job = JobState.Working(R.string.snapshots_job_restoring, emptyList())
@@ -122,7 +122,7 @@ class Snapshots(
                 if (ok) {
                     JobState.Idle
                 } else {
-                    JobState.Failed(R.string.snapshots_job_restoring, listOf(context.getString(R.string.snapshots_restore_failed)))
+                    JobState.Failed(listOf(context.getString(R.string.snapshots_restore_failed)))
                 }
             ok
         }
@@ -136,7 +136,7 @@ class Snapshots(
             if (reason == SnapshotReason.Update) {
                 skipped = msg
             } else {
-                publish(JobState.Failed(R.string.snapshots_job_taking, listOf(msg)))
+                publish(JobState.Failed(listOf(msg)))
             }
             return false
         }
@@ -198,7 +198,7 @@ class Snapshots(
             if (ok) {
                 JobState.Idle
             } else {
-                JobState.Failed(R.string.snapshots_job_taking, listOf(context.getString(R.string.snapshots_take_failed)))
+                JobState.Failed(listOf(context.getString(R.string.snapshots_take_failed)))
             },
         )
         return ok

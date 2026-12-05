@@ -33,6 +33,7 @@ class HomeFileTest {
     private fun unsized(t: Tile) =
         when (t) {
             is WidgetTile -> t
+            is AndroidWidgetTile -> t
             is AppTile -> t.copy(cell = t.cell?.copy(w = 0, h = 0))
             is FolderTile -> t.copy(cell = t.cell?.copy(w = 0, h = 0))
         }

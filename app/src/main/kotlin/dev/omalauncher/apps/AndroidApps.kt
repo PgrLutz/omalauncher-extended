@@ -411,7 +411,7 @@ class AndroidAppCatalog(
         val density = context.resources.displayMetrics.densityDpi
         return offeredOrder(infos, { it.isDynamic }, { it.rank }).map { info ->
             val icon =
-                runCatching { launcherApps.getShortcutIconDrawable(info, density)?.let { render(it, app.profile, app.clone) } }
+                runCatching { launcherApps.getShortcutIconDrawable(info, density)?.let { render(it, app.profile, app.clone, iconLook) } }
                     .onFailure { Log.w(TAG, "cannot load the icon of ${info.id}", it) }
                     .getOrNull()
             OfferedShortcut(shortcutLabel(info), ShortcutRef(info.`package`, info.id), app.user, icon?.first, icon?.second)
@@ -458,7 +458,7 @@ class AndroidAppCatalog(
     fun iconOf(info: ShortcutInfo): ImageBitmap? =
         runCatching {
             val profile = serialOf(info.userHandle)
-            launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi)?.let { render(it, profile, cloned(profile)).first }
+            launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi)?.let { render(it, profile, cloned(profile), iconLook).first }
         }.onFailure { Log.w(TAG, "cannot load the icon of ${info.id}", it) }
             .getOrNull()
 

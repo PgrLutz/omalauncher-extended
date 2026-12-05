@@ -136,6 +136,8 @@ class WidgetEngine(
 
     val sms get() = services.sms
 
+    val steps get() = services.steps
+
     /** android.media and android.modes' Do Not Disturb switch need notification access. */
     val media get() = services.media
 

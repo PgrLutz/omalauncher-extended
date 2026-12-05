@@ -2501,7 +2501,8 @@ class LangTest {
                 }
                 """.trimIndent(),
             )
-        assertTrue(ok.commands.contains("android.steps"))
+        assertEquals(listOf("android.steps"), ok.globals.filterIsInstance<Global.Source>().map { it.kind })
+        assertTrue(ok.commands.contains("read the phone's step counter, once you allow it"))
         val bad =
             compileError(
                 """
