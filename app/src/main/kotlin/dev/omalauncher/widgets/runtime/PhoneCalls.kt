@@ -11,7 +11,6 @@ import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -56,8 +55,7 @@ class PhoneCalls(
     private var log by mutableStateOf(check(Manifest.permission.READ_CALL_LOG))
     private var contacts by mutableStateOf(check(Manifest.permission.READ_CONTACTS))
     private var calling by mutableStateOf(check(Manifest.permission.CALL_PHONE))
-
-    private var resumed by mutableIntStateOf(0)
+    private var access by mutableStateOf(media.granted)
 
     private var hidden by mutableStateOf(emptySet<String>())
 
@@ -73,7 +71,7 @@ class PhoneCalls(
         log = check(Manifest.permission.READ_CALL_LOG)
         contacts = check(Manifest.permission.READ_CONTACTS)
         calling = check(Manifest.permission.CALL_PHONE)
-        resumed++
+        access = media.granted
     }
 
     fun request() {
@@ -242,10 +240,10 @@ class PhoneCalls(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun updates(): Flow<Value> =
-        snapshotFlow { Grants(log, contacts, calling, resumed) }.flatMapLatest { g ->
+        snapshotFlow { Grants(log, contacts, calling, access) }.flatMapLatest { g ->
             changes(g).mapLatest {
                 withContext(Dispatchers.IO) { value(g) }
-            }.catch { if (it is SecurityException) emit(value(Grants(false, false, calling, resumed))) else throw it }
+            }.catch { if (it is SecurityException) emit(value(Grants(false, false, calling, access))) else throw it }
         }.onEach { withContext(Dispatchers.Main.immediate) { forgetDeleted(it) } }
             .combine(snapshotFlow { hidden to settled }) { read, (hidden, settled) -> withoutHidden(read, hidden, settled) }
             .distinctUntilChanged()
@@ -270,7 +268,7 @@ class PhoneCalls(
         val log: Boolean,
         val contacts: Boolean,
         val calling: Boolean,
-        val resumed: Int,
+        val access: Boolean,
     )
 
     private fun changes(g: Grants): Flow<Unit> =

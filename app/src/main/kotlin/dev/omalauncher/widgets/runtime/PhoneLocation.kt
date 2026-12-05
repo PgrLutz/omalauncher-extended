@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
@@ -94,7 +95,19 @@ class PhoneLocation(
             send(lastKnown())
             if (provider != null) {
                 // Coarse fixes move in steps of a kilometre or so.
-                runCatching { manager.requestLocationUpdates(provider, EVERY_MS, 0f, listener, Looper.getMainLooper()) }
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val request =
+                            LocationRequest.Builder(EVERY_MS)
+                                .setQuality(LocationRequest.QUALITY_LOW_POWER)
+                                .setMinUpdateIntervalMillis(EVERY_MS)
+                                .setMinUpdateDistanceMeters(MIN_DISTANCE_M)
+                                .build()
+                        manager.requestLocationUpdates(provider, request, context.mainExecutor, listener)
+                    } else {
+                        manager.requestLocationUpdates(provider, EVERY_MS, MIN_DISTANCE_M, listener, Looper.getMainLooper())
+                    }
+                }
             }
             // The phone's location switch, which hides the fix while it's off and brings it back as it's turned on.
             val receiver = context.registerNotExported(IntentFilter(LocationManager.MODE_CHANGED_ACTION)) { send(lastKnown()) }
@@ -137,6 +150,7 @@ class PhoneLocation(
         )
 
     private companion object {
-        const val EVERY_MS = 5 * 60_000L
+        const val EVERY_MS = 15 * 60_000L
+        const val MIN_DISTANCE_M = 500f
     }
 }

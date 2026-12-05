@@ -28,8 +28,8 @@ data class CellMetrics(
 )
 
 object KernelSu {
-    private const val CACHE_MS = 10_000L
-    private const val PROBE_MS = 60_000L
+    private const val CACHE_MS = 60_000L
+    private const val PROBE_MS = 600_000L
 
     private val suCandidates = listOf("/system/bin/su", "/debug_ramdisk/su", "/sbin/su")
 
@@ -70,7 +70,7 @@ object KernelSu {
         val now = System.currentTimeMillis()
         val cached = cachedAvailable
         if (!force && cached != null && now - probedAt < PROBE_MS) return cached
-        if (!force && isMainThread()) {
+        if (!force && (isMainThread() || cached != null)) {
             if (probing.compareAndSet(false, true)) {
                 thread(name = "ksu-probe", isDaemon = true) {
                     try {
@@ -180,9 +180,7 @@ object KernelSu {
                 "appops set $pkg MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true",
                 "appops set $pkg REQUEST_INSTALL_PACKAGES allow 2>/dev/null || true",
                 "pm grant $pkg android.permission.READ_PHONE_STATE 2>/dev/null || true",
-                "pm grant $pkg android.permission.ACCESS_FINE_LOCATION 2>/dev/null || true",
                 "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION 2>/dev/null || true",
-                "pm grant $pkg android.permission.ACTIVITY_RECOGNITION 2>/dev/null || true",
                 "appwidget grantbind --package $pkg --user 0 2>/dev/null || true",
             ).joinToString("; ")
         return exec(script, timeoutSeconds = 10).ok
@@ -260,10 +258,15 @@ object KernelSu {
     }
 
     fun thermalTemps(): Map<String, Double> {
-        if (!available()) return emptyMap()
         val now = System.currentTimeMillis()
         cachedTemps?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
-        if (isMainThread()) {
+        val direct = readThermalDirect()
+        if (direct.isNotEmpty()) {
+            cachedTemps = now to direct
+            return direct
+        }
+        if (!available()) return emptyMap()
+        if (isMainThread() || cachedTemps != null) {
             if (refreshingTemps.compareAndSet(false, true)) {
                 thread(name = "ksu-temps", isDaemon = true) {
                     try {
@@ -276,6 +279,18 @@ object KernelSu {
             return cachedTemps?.second ?: emptyMap()
         }
         return fetchThermalTemps()
+    }
+
+    private fun readThermalDirect(): Map<String, Double> {
+        val zones = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") } ?: return emptyMap()
+        val sb = StringBuilder()
+        for (z in zones) {
+            val type = runCatching { File(z, "type").readText().trim() }.getOrNull() ?: continue
+            val temp = runCatching { File(z, "temp").readText().trim() }.getOrNull() ?: continue
+            sb.append(type).append('=').append(temp).append('\n')
+        }
+        if (sb.isEmpty()) return emptyMap()
+        return parseThermalOutput(sb.toString())
     }
 
     private fun fetchThermalTemps(): Map<String, Double> {
@@ -300,7 +315,7 @@ object KernelSu {
         if (!available()) return null
         val now = System.currentTimeMillis()
         cachedWifi?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
-        if (isMainThread()) {
+        if (isMainThread() || cachedWifi != null) {
             if (refreshingWifi.compareAndSet(false, true)) {
                 thread(name = "ksu-wifi", isDaemon = true) {
                     try {
@@ -327,7 +342,7 @@ object KernelSu {
         if (!available()) return null
         val now = System.currentTimeMillis()
         cachedCell?.takeIf { now - it.first < CACHE_MS }?.let { return it.second }
-        if (isMainThread()) {
+        if (isMainThread() || cachedCell != null) {
             if (refreshingCell.compareAndSet(false, true)) {
                 thread(name = "ksu-cell", isDaemon = true) {
                     try {

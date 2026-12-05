@@ -688,7 +688,11 @@ class WidgetInstance(
         }
     }
 
-    fun loaded() = program.globals.indices.all { program.globals[it] !is Global.Source || read(it) != Null || paused[it] == true }
+    fun loaded() =
+        program.globals.indices.all { i ->
+            val g = program.globals[i]
+            g !is Global.Source || read(i) != Null || paused[i] == true || (program.kind == OwlKind.Panel && g.kind in PANEL_FOREGROUND_SOURCES && !foreground())
+        }
 
     private val paused = mutableStateMapOf<Int, Boolean>()
 
@@ -733,6 +737,12 @@ class WidgetInstance(
         startTriggers(scope, active)
         program.globals.forEachIndexed { slot, g ->
             if (g !is Global.Source) return@forEachIndexed
+            val runs: () -> Boolean =
+                if (program.kind == OwlKind.Panel && g.kind in PANEL_FOREGROUND_SOURCES) {
+                    { active() && foreground() }
+                } else {
+                    active
+                }
             jobs +=
                 scope.launch {
                     var last: Value? = null
@@ -741,7 +751,7 @@ class WidgetInstance(
                     var lastWait = 0L
                     var due = true
                     while (isActive) {
-                        snapshotFlow { active() }.first { it }
+                        snapshotFlow { runs() }.first { it }
                         if (g.optional && !linux()) {
                             write(slot, Null)
                             snapshotFlow { linux() }.first { it }
@@ -754,7 +764,7 @@ class WidgetInstance(
                                 else -> null
                             }
                         if (pushed != null) {
-                            untilPaused(active, g) {
+                            untilPaused(runs, g) {
                                 pushed.collect { v ->
                                     write(slot, v)
                                     sample(g)
@@ -766,16 +776,16 @@ class WidgetInstance(
                             "stream" -> {
                                 val command = eval(g.arg!!, root, g.name)
                                 if (command == Null) {
-                                    untilPaused(active, g) { snapshotFlow { eval(g.arg!!, root, g.name) }.first { it != Null } }
+                                    untilPaused(runs, g) { snapshotFlow { eval(g.arg!!, root, g.name) }.first { it != Null } }
                                     continue
                                 }
-                                val current = if (g.arg!!.const == null) ({ active() && eval(g.arg!!, root, g.name) == command }) else active
+                                val current = if (g.arg!!.const == null) ({ runs() && eval(g.arg!!, root, g.name) == command }) else runs
                                 val ended = untilPaused(current, g) { services.stream(command.toString()) { line -> set(slot, g, line) } }
                                 if (ended) delay(5000)
                             }
-                            "ws" -> untilPaused(active, g) { listen(slot, g) }
+                            "ws" -> untilPaused(runs, g) { listen(slot, g) }
                             "file" ->
-                                untilPaused(active, g) {
+                                untilPaused(runs, g) {
                                     snapshotFlow { eval(g.arg!!, root, g.name) }.collectLatest { path ->
                                         if (path != Null) services.fileUpdates(path.toString()).collect { text -> set(slot, g, text) }
                                     }
@@ -790,7 +800,7 @@ class WidgetInstance(
                                 val arg = built?.let { eval(it, root, g.name) }
                                 if (arg == Null) {
                                     paused[slot] = true
-                                    untilPaused(active, g) { snapshotFlow { eval(built, root, g.name) }.first { it != Null } }
+                                    untilPaused(runs, g) { snapshotFlow { eval(built, root, g.name) }.first { it != Null } }
                                     paused.remove(slot)
                                     due = false
                                     continue
@@ -1296,6 +1306,19 @@ class WidgetInstance(
         private const val RETRY_MS = 30_000L
 
         private const val POST_TIMEOUT_S = 30
+
+        private val PANEL_FOREGROUND_SOURCES =
+            setOf(
+                "android.calls",
+                "android.calendar",
+                "android.settings",
+                "android.windows",
+                "android.sms",
+                "android.steps",
+                "android.location",
+                "android.motion",
+                "android.airpods",
+            )
     }
 }
 

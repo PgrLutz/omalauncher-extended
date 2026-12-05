@@ -6,7 +6,6 @@ import android.content.Context
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Column
@@ -295,8 +294,44 @@ internal fun Modifier.homeDoubleTap(
 ): Modifier {
     val choice = runtime.gestures.doubleTap
     if (!enabled || choice == Gestures.NONE) return this
-    return pointerInput(choice) {
-        detectTapGestures(onDoubleTap = { runGestureChoice(runtime, state, choice) })
+    val doubleSlop = with(LocalDensity.current) { 100.dp.toPx() }
+    return pointerInput(choice, doubleSlop) {
+        var lastUpAt = 0L
+        var lastUpPos = Offset.Zero
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true)
+            val downAt = down.uptimeMillis
+            val downPos = down.position
+            var cancelled = false
+            var upAt = 0L
+            var upPos = downPos
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.size > 1) {
+                    cancelled = true
+                    break
+                }
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || change.isConsumed || (change.position - downPos).getDistance() > viewConfiguration.touchSlop) {
+                    cancelled = true
+                    break
+                }
+                if (!change.pressed) {
+                    upAt = change.uptimeMillis
+                    upPos = change.position
+                    break
+                }
+            }
+            if (cancelled || upAt - downAt > viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
+            val dt = upAt - lastUpAt
+            if (lastUpAt > 0L && dt in viewConfiguration.doubleTapMinTimeMillis..viewConfiguration.doubleTapTimeoutMillis && (upPos - lastUpPos).getDistance() <= doubleSlop) {
+                lastUpAt = 0L
+                runGestureChoice(runtime, state, choice)
+            } else {
+                lastUpAt = upAt
+                lastUpPos = upPos
+            }
+        }
     }
 }
 
@@ -360,7 +395,7 @@ internal fun Modifier.homeMultiTouch(
             while (second === first) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val a = event.changes.firstOrNull { it.id == first.id }
-                if (a == null || !a.pressed || (a.position - first.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+                if (a == null || !a.pressed || a.uptimeMillis - first.uptimeMillis > TWO_FINGER_TOGETHER_MS || (a.position - first.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
                 val b = event.changes.firstOrNull { it.id != first.id && it.pressed && !it.previousPressed } ?: continue
                 if (b.uptimeMillis - first.uptimeMillis > TWO_FINGER_TOGETHER_MS) return@awaitEachGesture
                 event.changes.forEach { it.consume() }

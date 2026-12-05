@@ -125,7 +125,7 @@ class PhoneCalendar(
             trySend(Unit)
             val timer = launch {
                 while (true) {
-                    delay(60_000L)
+                    delay(5 * 60_000L)
                     trySend(Unit)
                 }
             }

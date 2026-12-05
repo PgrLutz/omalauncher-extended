@@ -166,7 +166,7 @@ class SettingsIndex(
         const val AUTO = "http://schemas.android.com/apk/res-auto"
         val SKIP = listOf("Category", "Footer", "Intro", "Illustration", "Layout", "Banner", "Card")
         const val MAX_NAME = 60
-        const val MAX_ITEMS = 5000
+        const val MAX_ITEMS = 1200
         val EMPTY: Value = Obj(mapOf("available" to bool(false), "items" to Lst(emptyList())))
     }
 }

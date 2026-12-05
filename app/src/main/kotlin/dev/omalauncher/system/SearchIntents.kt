@@ -1,8 +1,10 @@
 package dev.omalauncher.system
 
+import android.app.Activity
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.speech.RecognizerIntent
@@ -13,9 +15,12 @@ object SearchIntents {
     private const val TAG = "search"
     private const val GOOGLE_PKG = "com.google.android.googlequicksearchbox"
     private const val ACTION_TEXT_ASSIST = "$GOOGLE_PKG.TEXT_ASSIST"
+    private const val ACTION_GOOGLE_SEARCH = "$GOOGLE_PKG.GOOGLE_SEARCH"
     private const val CATEGORY_SEARCH_WIDGET = "$GOOGLE_PKG.category.SEARCH_WIDGET"
     private const val ACTION_VOICE_SEARCH = "$GOOGLE_PKG.action.CLASSIC_GSA_VOICE_SEARCH"
     private const val ACTION_MUSIC_SEARCH = "$GOOGLE_PKG.MUSIC_SEARCH"
+    private const val LENS_MAIN = "com.google.android.apps.lens.MainActivity"
+    private const val REQUEST_LENS = 0x4c45
 
     fun open(
         context: Context,
@@ -44,8 +49,10 @@ object SearchIntents {
     fun openGoogleQsb(context: Context): Boolean =
         tryStart(
             context,
+            Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).addCategory(CATEGORY_SEARCH_WIDGET).setPackage(GOOGLE_PKG),
             Intent(ACTION_TEXT_ASSIST).addCategory(CATEGORY_SEARCH_WIDGET).setPackage(GOOGLE_PKG),
             Intent(ACTION_TEXT_ASSIST).addCategory(CATEGORY_SEARCH_WIDGET),
+            Intent().setClassName(GOOGLE_PKG, "$GOOGLE_PKG.SearchActivity"),
             Intent(Intent.ACTION_WEB_SEARCH).setPackage(GOOGLE_PKG),
             Intent(Intent.ACTION_WEB_SEARCH),
             Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/")),
@@ -70,16 +77,25 @@ object SearchIntents {
             Intent(ACTION_MUSIC_SEARCH),
         ) || openGoogleVoice(context)
 
-    fun openGoogleLens(context: Context): Boolean =
-        tryStart(
+    fun openGoogleLens(context: Context): Boolean {
+        val activity = findActivity(context)
+        if (activity != null &&
+            tryStartForResult(
+                activity,
+                Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage(GOOGLE_PKG),
+                Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")),
+                Intent().setClassName(GOOGLE_PKG, LENS_MAIN),
+            )
+        ) {
+            return true
+        }
+        return tryStart(
             context,
-            Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage(GOOGLE_PKG),
-            Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")),
-            Intent().setClassName(GOOGLE_PKG, "com.google.android.apps.lens.MainActivity"),
             Intent(Intent.ACTION_MAIN).setPackage("com.google.ar.lens"),
-            Intent(Intent.ACTION_VIEW, Uri.parse("googleapp://lens")).setPackage(GOOGLE_PKG),
+            Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage(GOOGLE_PKG),
             Intent(Intent.ACTION_VIEW, Uri.parse("https://lens.google.com/")),
         )
+    }
 
     fun openGoogleAi(
         context: Context,
@@ -103,7 +119,8 @@ object SearchIntents {
         if (enc.isEmpty()) return openGoogleQsb(context)
         return tryStart(
             context,
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/gasearch?q=$enc")).setPackage(GOOGLE_PKG),
+            Intent(Intent.ACTION_WEB_SEARCH).setPackage(GOOGLE_PKG).putExtra(SearchManager.QUERY, query),
+            Intent(ACTION_GOOGLE_SEARCH).setPackage(GOOGLE_PKG).putExtra(SearchManager.QUERY, query),
             Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query),
             Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$enc")),
         )
@@ -126,6 +143,33 @@ object SearchIntents {
 
     private fun encode(text: String): String =
         if (text.isEmpty()) "" else URLEncoder.encode(text, Charsets.UTF_8.name())
+
+    private fun findActivity(context: Context): Activity? {
+        var current: Context? = context
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun tryStartForResult(
+        activity: Activity,
+        vararg intents: Intent,
+    ): Boolean {
+        for (intent in intents) {
+            try {
+                activity.startActivityForResult(intent, REQUEST_LENS)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                continue
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "intent ${intent.action} for result failed: ${e.message}")
+            }
+        }
+        return false
+    }
 
     private fun tryStart(
         context: Context,
