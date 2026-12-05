@@ -1094,16 +1094,26 @@ class WidgetEngine(
 
         const val GUEST_GUIDE = ".config/omalauncher/AGENTS.md"
 
-        /** Global instructions of agents that don't read ~/AGENTS.md from a project of their own: Codex, OpenCode, Qwen Code. */
-        private val AGENT_GLOBAL_FILES = listOf(".codex/AGENTS.md", ".config/opencode/AGENTS.md", ".qwen/QWEN.md")
+        /** Global instructions of agents that don't read ~/AGENTS.md from a project of their own: Antigravity, Claude Code, Codex, OpenCode, Qwen Code. */
+        private val AGENT_GLOBAL_FILES =
+            listOf(
+                ".claude/CLAUDE.md",
+                ".codex/AGENTS.md",
+                ".config/opencode/AGENTS.md",
+                ".gemini/GEMINI.md",
+                ".gemini/config/rules/omalauncher.md",
+                ".qwen/QWEN.md",
+            )
 
         private val AGENT_GLOBAL_POINTER =
             """
             # omalauncher
 
-            This Linux runs inside an Android launcher, omalauncher, as Arch Linux ARM under proot. Before working on
-            the phone, its home screen, widgets or apps (`.owl` files), or on why something doesn't work in this Linux
-            (there is no systemd), read ~/$GUEST_GUIDE: the launcher keeps it up to date.
+            This Linux runs inside an Android launcher, omalauncher (Arch Linux ARM under KernelSU root chroot when
+            `OMALAUNCHER_ROOT=ksu`, otherwise proot). You have the `omalauncher` MCP server (home layout, style, themes,
+            widgets, apps, notify), the `omalauncher` CLI, and `android-su` for Android host root when enabled. Before
+            working on the phone, its home screen, widgets or apps (`.owl` files), or on why something doesn't work in
+            this Linux (there is no systemd), read ~/$GUEST_GUIDE: the launcher keeps it up to date.
             """.trimIndent() + "\n"
 
         private val AGENT_GUIDE =
@@ -1111,28 +1121,40 @@ class WidgetEngine(
             # omalauncher
 
             This Arch system runs inside an Android launcher, omalauncher; its source is at
-            https://github.com/SimonSchubert/omalauncher, should you need to understand how the launcher works.
+            https://github.com/SimonSchubert/omalauncher (KernelSU fork: https://github.com/TRESPSSR/omalauncher),
+            should you need to understand how the launcher works.
 
             ## This Linux
 
-            It's Arch Linux ARM under proot, not a booted system: you are root already (no sudo needed), and there is no
-            systemd (systemctl, services and timers don't work), no cron, no Docker and no kernel modules. A server, bot or
-            gateway keeps running in the background, but only as long as the terminal or window it was started in stays
-            open, and nothing starts it again: run it in the foreground there. An agent's own scheduler is such a program:
-            Hermes's cron jobs and messaging bots only run while a window with Hermes is open.
+            It's Arch Linux ARM inside omalauncher: when KernelSU chroot is enabled (`OMALAUNCHER_ROOT=ksu`), commands run
+            in a real root chroot (real mounts/namespaces, `/dev/mali0` PanVK GPU, SELinux MCS preservation, and root-native
+            snapshots in Settings > Linux > Snapshots); otherwise it runs under unprivileged proot. You are root already
+            (no sudo needed), and there is no systemd (systemctl, services and timers don't work) and no cron. A server,
+            bot or gateway keeps running in the background only while the terminal or window it was started in stays open,
+            and nothing starts it again: run it in the foreground there.
 
             Install packages with pacman or yay, command-line tools with mise. A Chromium that a tool downloads
             (Playwright, an agent's browser) needs --no-sandbox, as you are root, and its libraries from pacman: nss
             at-spi2-core libcups libxcomposite libxdamage libxrandr mesa cairo pango.
 
+            ## Launcher MCP (`omalauncher`)
+
+            `omalauncher-mcp` is pre-registered globally for Antigravity (`~/.gemini/config/mcp_config.json`), Claude Code
+            (`~/.claude.json`), Codex (`~/.codex/config.toml`), and OpenCode. Its tools are:
+            `list_widgets`, `read_widget`, `write_widget`, `check_owl`, `get_home_layout`, `set_home_layout`, `list_pages`,
+            `get_style`, `set_style`, `list_themes`, `set_theme`, `list_apps`, `launch_app`, and `notify`.
+            `list_apps` caps at 200 entries; with KernelSU root, use
+            `android-su -c "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"`
+            for the complete Android app list.
+
             ## Files and apps
 
-            /sdcard is the phone's own storage, but it shows only the files Linux put there itself: save files for the
-            user's other apps in /sdcard/Download or /sdcard/Documents (pictures in /sdcard/Pictures). The user's other
-            files are in the phone folders they let Linux reach, which have no path: `omalauncher folders` lists them,
-            `omalauncher ls`, `get` and `put` list and copy files in and out, and `omalauncher pick` lets the user choose
-            any file on the phone. What the user shares to Linux from another app's share sheet is saved in ~/Downloads,
-            text and links as a shared-<date>-<time>.txt file.
+            /sdcard is the phone's own storage (full Android storage under KernelSU chroot; under proot it shows only files
+            Linux put there itself): save files for the user's other apps in /sdcard/Download or /sdcard/Documents (pictures
+            in /sdcard/Pictures). The user's other files are in the phone folders they let Linux reach, which have no path:
+            `omalauncher folders` lists them, `omalauncher ls`, `get` and `put` list and copy files in and out, and
+            `omalauncher pick` lets the user choose any file on the phone. What the user shares to Linux from another app's
+            share sheet is saved in ~/Downloads, text and links as a shared-<date>-<time>.txt file.
 
             xdg-open opens http(s) links in Android's browser; `omarchy-edit <file>` opens a file in the launcher's
             editor and `omarchy-files [folder]` its file manager; GUI apps (Wayland) open as windows on the launcher.
@@ -1158,10 +1180,10 @@ class WidgetEngine(
 
             ## The launcher's look and home
 
-            The launcher's look (theme, background, tile spacing and borders, corners, the system bars' colors, the
-            terminals' font) is ~/${StyleStore.GUEST_DIR}/${StyleStore.FILE}; ${StyleStore.DEFAULTS} next to it lists
-            every setting with its default and range. Changes show within a second; ${StyleStore.ERRORS} there says what
-            was ignored and why.
+            The launcher's look (theme, background, tile spacing and borders, corners, search bar and recents placement and
+            size, the system bars' colors, the terminals' font, agent status notifications) is
+            ~/${StyleStore.GUEST_DIR}/${StyleStore.FILE}; ${StyleStore.DEFAULTS} next to it lists every setting with its
+            default and range. Changes show within a second; ${StyleStore.ERRORS} there says what was ignored and why.
 
             Where everything on home is (pages in order, faces, widgets, pinned apps and folders, each tile's cell) is
             ~/${HomeStore.GUEST_DIR}/${HomeStore.FILE}; edit it to move, resize or pin things or reorder pages;
@@ -1175,11 +1197,14 @@ class WidgetEngine(
             `omalauncher notify <title> [text]` puts a notification on the phone, to tell the user something they should
             know while away, such as a long task being done; `omalauncher share <file>...` opens Android's share sheet for files, to send them on
             with an app the user picks. With KernelSU root enabled, `omalauncher root [diag]` reports root/chroot status and diagnostics,
-            `android-su` runs commands or an interactive shell in Android's host root (`/data/adb`, `pm`, `settings`, `dumpsys`, `logcat`),
+            `android-su` runs commands or an interactive shell in Android's host root (`/data/adb`, `pm`, `cmd`, `am`, `settings`, `dumpsys`, `logcat`, `dmesg`),
             `omalauncher install <apk>` installs an Android APK, `omalauncher uninstall <pkg>` removes a package,
             `omalauncher forcestop <pkg>` stops an app, `omalauncher freeze <pkg>` / `omalauncher unfreeze <pkg>`
             disable or re-enable apps, and `omalauncher toggle <wifi|bluetooth|data|airplane|saver|nfc> [on|off]`
             switches phone radios and modes directly.
+            Never run `pm install -r` or `omalauncher forcestop` directly on `dev.omalauncher` from inside a launcher
+            terminal (it kills the launcher and terminal mid-command); update via Settings > System updates or a detached
+            `nohup` host shell.
             `omalauncher version` prints the launcher's version and the commands it has.
 
             ## Other devices
