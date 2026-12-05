@@ -24,6 +24,7 @@ class OpenBridge(
     private val onOpenFiles: (String) -> Unit,
     private val onOpenVoice: () -> Unit,
     private val onEdit: (String, String) -> Unit,
+    private val onMcp: (String) -> Unit = {},
 ) {
     private val fifo = File(proot.runtimeDir, "open.fifo")
     private val guestFifo = "${Proot.GUEST_RUNTIME_DIR}/${fifo.name}"
@@ -50,6 +51,7 @@ class OpenBridge(
 
     private fun open(target: String) {
         val url = target.trim()
+        if (url.startsWith(MCP_PREFIX)) return onMcp(url.removePrefix(MCP_PREFIX))
         if (url.startsWith(FILES_PREFIX)) return onOpenFiles(url.removePrefix(FILES_PREFIX))
         if (url == VOICE_PREFIX) return onOpenVoice()
         // Written by the omarchy-edit shim: its reply FIFO (no spaces, made by mktemp) and the file.
@@ -129,5 +131,6 @@ class OpenBridge(
         const val FILES_PREFIX = "omarchy-files:"
         const val EDIT_PREFIX = "omarchy-edit:"
         const val VOICE_PREFIX = "omarchy-voice:"
+        const val MCP_PREFIX = "omalauncher-mcp:"
     }
 }

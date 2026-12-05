@@ -118,7 +118,8 @@ class Runtime(
     val themes = ThemeStore(context, proot, style, isLinux = { linux }, onConfigChanged = ::syncGuest)
     private val audio = AudioBridge(proot)
     private val sessionBus = SessionBus(proot)
-    private val openBridge = OpenBridge(context, proot, onOpenFiles = ::openFiles, onOpenVoice = ::openVoice, onEdit = ::edit)
+    private val mcpBridge by lazy { dev.omalauncher.mcp.McpBridge(context, proot, this) }
+    private val openBridge = OpenBridge(context, proot, onOpenFiles = ::openFiles, onOpenVoice = ::openVoice, onEdit = ::edit, onMcp = { mcpBridge.accept(it) })
     val agents = AgentStore(proot, text = { id, arg -> context.getString(id, arg) }, onChanged = ::syncGuest)
     val pacman = Pacman(context, proot)
     val widgets = WidgetEngine(context, proot, this)
@@ -178,6 +179,7 @@ class Runtime(
                 { computerLink.managed() },
                 { deviceSync.managed() },
                 { agentStatus.managed() },
+                { mcpBridge.managed() },
                 proot::managed,
                 pacman::managed,
                 agents::managed,
@@ -519,6 +521,7 @@ class Runtime(
         themes.renderGuest()
         withContext(Dispatchers.IO) {
             provisioner.sync()
+            mcpBridge.registerAgents()
             audio.start()
             sessionBus.start()
             synchronized(server) { server.input.setKeymap(proot.keymap.path) }
