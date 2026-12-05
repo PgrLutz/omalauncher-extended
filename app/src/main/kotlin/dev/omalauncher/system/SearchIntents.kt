@@ -61,7 +61,9 @@ object SearchIntents {
     fun openGoogleVoice(context: Context): Boolean =
         tryStart(
             context,
+            Intent(ACTION_VOICE_SEARCH).addCategory(CATEGORY_SEARCH_WIDGET).setPackage(GOOGLE_PKG),
             Intent(ACTION_VOICE_SEARCH).setPackage(GOOGLE_PKG),
+            Intent(RecognizerIntent.ACTION_WEB_SEARCH).setPackage(GOOGLE_PKG),
             Intent(RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE),
             Intent(RecognizerIntent.ACTION_WEB_SEARCH),
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(

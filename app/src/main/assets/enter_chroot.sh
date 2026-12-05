@@ -202,12 +202,82 @@ setup_mounts() {
   return 0
 }
 
+# Android SELinux MCS blocks untrusted_app (proot/Wayland/MCP/agent-status) from accessing app_data_file:s0 files created by KSU chroot without the app's categories.
+ensure_selinux_mcs() {
+  LOCK_MCS="$TMP_DIR/.chroot-mcs.lock"
+  i=0
+  while ! mkdir "$LOCK_MCS" 2>/dev/null; do
+    [ -e "$ROOTFS/dev/.omalauncher-ctx-ready" ] && return 0
+    lock_pid=$(cat "$LOCK_MCS/pid" 2>/dev/null || true)
+    if [ -n "$lock_pid" ] && ! kill -0 "$lock_pid" 2>/dev/null; then
+      rm -rf "$LOCK_MCS" 2>/dev/null || true
+      continue
+    fi
+    i=$((i + 1))
+    if [ "$i" -ge 150 ]; then
+      rm -rf "$LOCK_MCS" 2>/dev/null || true
+      mkdir "$LOCK_MCS" 2>/dev/null || true
+      break
+    fi
+    sleep 0.1 2>/dev/null || sleep 1
+  done
+  printf '%s\n' "$$" >"$LOCK_MCS/pid" 2>/dev/null || true
+  trap 'rm -rf "$LOCK_MCS" 2>/dev/null || true' EXIT INT TERM
+  if [ -e "$ROOTFS/dev/.omalauncher-ctx-ready" ]; then
+    rm -rf "$LOCK_MCS" 2>/dev/null || true
+    trap - EXIT INT TERM
+    return 0
+  fi
+
+  APP_CTX=$(stat -c %C "$RUNTIME_DIR" 2>/dev/null || stat -c %C "$TMP_DIR" 2>/dev/null || true)
+  case "$APP_CTX" in
+    u:object_r:app_data_file:s0:c*)
+      if [ "$(cat "$ROOTFS/var/lib/omalauncher-mcs" 2>/dev/null || true)" != "$APP_CTX" ]; then
+        find "$ROOTFS" -xdev -user root -exec chcon -h "$APP_CTX" {} + 2>/dev/null || true
+        chcon -Rh "$APP_CTX" "$TMP_DIR" "$RUNTIME_DIR" 2>/dev/null || true
+        if [ -n "$DATA_BINDS" ]; then
+          old_ifs=$IFS
+          IFS='
+'
+          for pair in $DATA_BINDS; do
+            host_path=${pair%%:*}
+            [ -d "$host_path" ] && chcon -Rh "$APP_CTX" "$host_path" 2>/dev/null || true
+          done
+          IFS=$old_ifs
+        fi
+        mkdir -p "$ROOTFS/var/lib" 2>/dev/null || true
+        printf '%s\n' "$APP_CTX" >"$ROOTFS/var/lib/omalauncher-mcs" 2>/dev/null || true
+        chcon -h "$APP_CTX" "$ROOTFS/var/lib/omalauncher-mcs" 2>/dev/null || true
+      fi
+      chcon -h "$APP_CTX" "$LOG_FILE" 2>/dev/null || true
+      CUR_CTX=$(tr -d '\0' </proc/self/attr/current 2>/dev/null || true)
+      case "$CUR_CTX" in
+        u:r:*:s0)
+          CAND_CTX="${CUR_CTX%:s0}:${APP_CTX#u:object_r:*:}"
+          if [ -x /system/bin/runcon ] && /system/bin/runcon "$CAND_CTX" /system/bin/true 2>/dev/null; then
+            printf '%s\n' "$CAND_CTX" >"$ROOTFS/dev/.omalauncher-ctx" 2>/dev/null || true
+          else
+            rm -f "$ROOTFS/dev/.omalauncher-ctx" 2>/dev/null || true
+          fi
+          ;;
+      esac
+      ;;
+  esac
+  : >"$ROOTFS/dev/.omalauncher-ctx-ready" 2>/dev/null || true
+  rm -rf "$LOCK_MCS" 2>/dev/null || true
+  trap - EXIT INT TERM
+}
+
 if [ ! -e "$ROOTFS/dev/.omalauncher-ready" ] || [ ! -e "$ROOTFS/proc/self" ]; then
   setup_mounts || exit 1
 else
   for n in mali0 kgsl-3d0; do
     [ -e "/dev/$n" ] && [ ! -e "$ROOTFS/dev/$n" ] && copy_dev_node "$n"
   done
+fi
+
+if [ ! -e "$ROOTFS/dev/.omalauncher-ctx-ready" ]; then
+  ensure_selinux_mcs
 fi
 
 CHROOT_BIN=/system/bin/chroot
@@ -268,4 +338,11 @@ if [ -n "${OMALAUNCHER_GRAPHICS_ENV:-}" ]; then
   IFS=$old_ifs
 fi
 
+TARGET_CTX=""
+if [ -r "$ROOTFS/dev/.omalauncher-ctx" ]; then
+  read -r TARGET_CTX <"$ROOTFS/dev/.omalauncher-ctx" 2>/dev/null || true
+fi
+if [ -n "$TARGET_CTX" ] && [ -x /system/bin/runcon ]; then
+  exec /system/bin/runcon "$TARGET_CTX" "$CHROOT_BIN" "$ROOTFS" /usr/bin/env -i "$@" /bin/sh -c 'cd /root && exec /bin/sh -c "$1"' _ "$GUEST_SCRIPT"
+fi
 exec "$CHROOT_BIN" "$ROOTFS" /usr/bin/env -i "$@" /bin/sh -c 'cd /root && exec /bin/sh -c "$1"' _ "$GUEST_SCRIPT"

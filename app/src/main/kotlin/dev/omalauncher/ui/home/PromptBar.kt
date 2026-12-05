@@ -384,7 +384,7 @@ internal fun PromptBar(
                     QuickSearchButton(
                         height = barHeight,
                         onClick = {
-                            SearchIntents.openGoogleLens(context)
+                            SearchIntents.openGoogleVoice(context)
                             state.closeNow()
                         },
                         onLongClick = {
@@ -392,7 +392,7 @@ internal fun PromptBar(
                             SearchIntents.openSongSearch(context)
                             state.closeNow()
                         },
-                    ) { LensIcon(Palette.muted) }
+                    ) { SearchMicIcon(Palette.muted) }
                 }
                 MicButton(
                     height = barHeight,
@@ -465,16 +465,28 @@ private fun GoogleSearchIcon(color: Color) {
 }
 
 @Composable
-private fun LensIcon(color: Color) {
+private fun SearchMicIcon(color: Color) {
     Canvas(Modifier.size(19.dp)) {
         val u = size.width / 24f
-        val stroke = Stroke(2f * u, cap = StrokeCap.Round)
-        val r = 4.5f * u
-        drawArc(color, 180f, 90f, false, Offset(3.5f * u, 3.5f * u), Size(r * 2, r * 2), style = stroke)
-        drawArc(color, 270f, 90f, false, Offset(20.5f * u - r * 2, 3.5f * u), Size(r * 2, r * 2), style = stroke)
-        drawArc(color, 90f, 90f, false, Offset(3.5f * u, 20.5f * u - r * 2), Size(r * 2, r * 2), style = stroke)
-        drawCircle(color, 3.2f * u, Offset(12f * u, 12f * u), style = stroke)
-        drawCircle(color, 1.8f * u, Offset(18.2f * u, 18.2f * u))
+        val stroke = Stroke(2.1f * u, cap = StrokeCap.Round)
+        drawRoundRect(
+            color,
+            topLeft = Offset(9f * u, 2f * u),
+            size = Size(6f * u, 11.5f * u),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f * u),
+            style = stroke,
+        )
+        drawArc(
+            color,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(5f * u, 7f * u),
+            size = Size(14f * u, 10.5f * u),
+            style = stroke,
+        )
+        drawLine(color, Offset(12f * u, 17.5f * u), Offset(12f * u, 21.5f * u), 2.1f * u, StrokeCap.Round)
+        drawLine(color, Offset(8.5f * u, 21.5f * u), Offset(15.5f * u, 21.5f * u), 2.1f * u, StrokeCap.Round)
     }
 }
 

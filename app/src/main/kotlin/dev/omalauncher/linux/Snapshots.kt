@@ -268,6 +268,7 @@ class Snapshots(
             } else {
                 "\"\$tar_bin\" --numeric-owner -C $staging -xzf $src"
             }
+        val filesDir = shellQuote(proot.filesDir.absolutePath)
         val script =
             "tar_bin=${shellQuote(File(proot.rootfs, "usr/bin/tar").absolutePath)}; " +
                 "[ -x \"\$tar_bin\" ] || tar_bin=/system/bin/tar; " +
@@ -275,6 +276,9 @@ class Snapshots(
                 "$extract && " +
                 keepHome +
                 "mkdir -p $staging/proc $staging/sys $staging/dev $staging/tmp $staging/run/user/0 $staging/sdcard && " +
+                "app_ctx=\$(stat -c %C $filesDir 2>/dev/null || true); " +
+                "case \"\$app_ctx\" in u:object_r:app_data_file:s0:c*) chcon -Rh \"\$app_ctx\" $staging 2>/dev/null || true ;; esac; " +
+                "rm -f $staging/var/lib/omalauncher-mcs && " +
                 "mv $rootfs $backup && mv $staging $rootfs && rm -rf $backup"
         val res = KernelSu.exec(script, timeoutSeconds = 300)
         if (!res.ok) {

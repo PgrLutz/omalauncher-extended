@@ -204,7 +204,7 @@ class Style(
         val ICON_HOME_LABELS = Setting.Text("icons.home-labels", "auto", "App names under icons on home: \"auto\", \"show\", or \"hide\".")
         val ICON_DRAWER_LABELS = Setting.Flag("icons.drawer-labels", true, "Show app names under icons in the app drawer.")
 
-        val BAR_SEARCH_ACTIONS = Setting.Flag("bar.search-actions", true, "Show quick Pixel Search and Google Lens buttons in the bottom prompt bar when the input is empty.")
+        val BAR_SEARCH_ACTIONS = Setting.Flag("bar.search-actions", true, "Show quick Google Search and Voice Search buttons in the prompt bar when the input is empty.")
         val BAR_POSITION = Setting.Text("bar.position", "bottom", "Where the search bar and recents strip sit on home: \"bottom\" or \"top\".")
         val BAR_ORDER = Setting.Text("bar.order", "recents-above", "Order of recents and search bar: \"recents-above\" or \"bar-above\".")
         val BAR_HEIGHT = Setting.Number("bar.height", 48.0, 36.0..72.0, "Height of the search bar in dp (36 to 72; default 48).")
