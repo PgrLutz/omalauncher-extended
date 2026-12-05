@@ -41,6 +41,7 @@ import dev.omalauncher.ui.showStatusBar
 import dev.omalauncher.ui.home.LauncherRoot
 import dev.omalauncher.ui.home.LauncherState
 import dev.omalauncher.ui.home.PromptRequest
+import dev.omalauncher.ui.terminal.TerminalWindows
 import dev.omalauncher.widgets.market.Share
 import dev.omalauncher.storage.LauncherData
 import dev.omalauncher.system.AppLanguage
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
         }
         handleDebugExec(intent)
         handleSharedWidget(intent)
+        handleTileRequest(intent)
         lifecycleScope.launch {
             snapshotFlow { runtime.launcherReady }.first { it }
             withResumed { requestHomeRole() }
@@ -115,6 +117,17 @@ class MainActivity : ComponentActivity() {
         state.shared = link
     }
 
+    private fun handleTileRequest(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_OPEN_SEARCH, false)) {
+            intent.removeExtra(EXTRA_OPEN_SEARCH)
+            state.promptRequest = PromptRequest.Type
+        }
+        if (intent.getBooleanExtra(EXTRA_OPEN_TERMINAL, false)) {
+            intent.removeExtra(EXTRA_OPEN_TERMINAL)
+            runtime.terminal(null, getString(R.string.activity_terminal))
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         away = false
@@ -134,10 +147,17 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) {
                     getSystemService(ActivityManager::class.java).appTasks.mapNotNull { task ->
                         val data = runCatching { task.taskInfo?.baseIntent?.data }.getOrNull() ?: return@mapNotNull null
-                        if (data.scheme == "omarchy" && data.host == "window") task to data.lastPathSegment else null
+                        if (data.scheme == "omarchy" && (data.host == "window" || data.host == TerminalWindows.HOST)) {
+                            Triple(task, data.host, data.lastPathSegment)
+                        } else {
+                            null
+                        }
                     }
                 }
-            val stale = windows.filter { (_, handle) -> runtime.wm.windowByHandle(handle) == null }.map { it.first }
+            val stale =
+                windows.filter { (_, host, handle) ->
+                    if (host == TerminalWindows.HOST) runtime.terminalWindows[handle] == null else runtime.wm.windowByHandle(handle) == null
+                }.map { it.first }
             // Android throws on finishing a task that's already gone.
             if (stale.isNotEmpty()) withContext(Dispatchers.IO) { stale.forEach { runCatching { it.finishAndRemoveTask() } } }
         }
@@ -158,6 +178,7 @@ class MainActivity : ComponentActivity() {
         state.editing = null
         handleDebugExec(intent)
         handleSharedWidget(intent)
+        handleTileRequest(intent)
     }
 
     // Lint flags super.dispatchKeyEvent: ComponentActivity marks its override @RestrictTo, but Activity's is public API.
@@ -206,7 +227,7 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_DPAD_DOWN ->
                 if (state.pulled != null) {
                     state.closePull()
-                } else if (!runtime.expandShade(runtime.gestures.swipeDown)) {
+                } else if (!runtime.expandShade(runtime.gestures.swipeDown) { state.promptRequest = PromptRequest.Type }) {
                     state.openPull(runtime.panelOf(runtime.gestures.swipeDown) ?: return false)
                 }
             KeyEvent.KEYCODE_A -> state.promptRequest = PromptRequest.Type
@@ -214,5 +235,10 @@ class MainActivity : ComponentActivity() {
             else -> return false
         }
         return true
+    }
+
+    companion object {
+        const val EXTRA_OPEN_SEARCH = "open_search"
+        const val EXTRA_OPEN_TERMINAL = "open_terminal"
     }
 }

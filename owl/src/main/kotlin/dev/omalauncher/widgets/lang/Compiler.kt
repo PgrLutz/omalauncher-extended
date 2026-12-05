@@ -818,6 +818,7 @@ class Compiler private constructor(
                 if (e.name == "sms") commands += SMS_COMMAND
                 if (e.name == "airpods") commands += AIRPODS_COMMAND
                 if (e.name == "motion") commands += "read how the phone is tilted while it shows"
+                if (e.name == "windows") commands += "read the open Linux windows (names and titles)"
                 Global.Source(d.name, "android.${e.name}", null, (every ?: 60.0).coerceAtLeast(1.0), false, 0)
             }
             else -> fail("a source is cmd(\"...\"), stream(\"...\"), http(\"...\"), file(\"...\"), clock, or android.${ANDROID.joinToString("/")}", e.pos)
@@ -1333,7 +1334,8 @@ class Compiler private constructor(
                 val args = call.args.map { ex(it, scope) }
                 ACTION_WORDS[call.name]?.let { w ->
                     val c = (args.firstOrNull()?.const as? Str)?.v
-                    if (c != null && c !in w.words && !(w.numbers && c.toDoubleOrNull() != null)) fail(w.message, call.pos)
+                    val searchFor = call.name == "settings" && c?.startsWith("search:") == true
+                    if (c != null && c !in w.words && !searchFor && !(w.numbers && c.toDoubleOrNull() != null)) fail(w.message, call.pos)
                     w.forms[c]?.let { (arity, usage) -> if (call.args.size !in arity) fail("it's $usage", call.pos) }
                     if ("${call.name}(\"$c\")" in SINCE) since("${call.name}(\"$c\")", call.pos)
                 }

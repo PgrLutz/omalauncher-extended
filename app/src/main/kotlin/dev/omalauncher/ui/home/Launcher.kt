@@ -155,9 +155,13 @@ private fun DesktopScreen(
     val drawerOpen by remember(state) { derivedStateOf { state.drawer.value >= 1f } }
     LaunchedEffect(panelShown) { if (!panelShown) state.query = "" }
 
-    fun launch(hit: AppHit) {
+    fun leave() {
         state.query = ""
         state.closeNow()
+    }
+
+    fun launch(hit: AppHit) {
+        leave()
         hit.open(runtime)
     }
 
@@ -165,6 +169,7 @@ private fun DesktopScreen(
         remember(runtime, state, context) {
             AppHandlers(
                 launch = ::launch,
+                leave = ::leave,
                 pin = { hit ->
                     when (hit) {
                         is AppHit.Linux -> runtime.widgets.shortcuts.addLinux(hit.app, state.currentPage)

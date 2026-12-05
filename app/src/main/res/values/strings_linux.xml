@@ -177,8 +177,10 @@
     <string name="linux_session_title">session</string>
     <string name="linux_session_running">running · Linux apps, terminals and agents work</string>
     <string name="linux_session_starting">starting…</string>
+    <string name="linux_session_restarting">restarting…</string>
     <string name="linux_session_stopped">stopped · nothing runs and nothing is deleted · stays stopped after a restart</string>
     <string name="linux_stop">stop</string>
+    <string name="linux_restart">restart</string>
     <string name="linux_start">start</string>
     <string name="linux_stop_ask">stop linux?</string>
     <string name="linux_stop_body">Closes Linux apps, terminals and coding agents, and ends whatever they were doing. Nothing is deleted. Widgets and apps that need Linux wait until you start it here again.</string>

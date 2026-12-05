@@ -17,8 +17,12 @@
 
     <!-- Option names and their choices, in a narrow column beside the choices. -->
     <string name="style_icons">icons</string>
+    <string name="style_drawer_icons">drawer icons</string>
+    <string name="style_drawer_icons_follow">same as home</string>
     <string name="style_monochrome">monochrome</string>
     <string name="style_colored">colored</string>
+    <string name="style_bar_search">bar search</string>
+    <string name="style_drawer_keyboard">drawer keyboard</string>
     <string name="style_icon_pack">icon pack</string>
     <string name="style_icon_pack_none">none</string>
     <string name="style_home_apps">home apps</string>
@@ -176,6 +180,7 @@
     <string name="gestures_nothing">nothing</string>
     <string name="gestures_quick_settings">quick settings</string>
     <string name="gestures_notifications">notifications</string>
+    <string name="gestures_search">spotlight search</string>
     <string name="gestures_sleep">sleep screen</string>
     <string name="gestures_screenshot">screenshot</string>
     <string name="gestures_power_menu">power menu</string>

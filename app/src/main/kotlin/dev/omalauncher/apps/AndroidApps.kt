@@ -5,9 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.LauncherApps.ShortcutQuery
 import android.content.pm.ShortcutInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -41,9 +43,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.omalauncher.system.registerNotExported
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 data class AndroidApp(
     val label: String,
@@ -54,6 +59,7 @@ data class AndroidApp(
     /** Android can't uninstall a preinstalled app that wasn't updated in place, only disable it. */
     val system: Boolean = false,
     val clone: Boolean = false,
+    val english: String? = null,
 ) {
     /** Stable across restarts and unique across profiles; icons, usage and pinned apps go by it. */
     val key get() = androidAppKey(component, profile)
@@ -202,6 +208,7 @@ class AndroidAppCatalog(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val iconDispatcher = Dispatchers.IO.limitedParallelism(4)
     private var loading: Job? = null
+    private var naming: Job? = null
 
     var listsShortcuts by mutableStateOf(false)
         private set
@@ -223,6 +230,38 @@ class AndroidAppCatalog(
     private var started = false
 
     private val drawnWith = HashMap<String, String?>()
+
+    private val englishNames = ConcurrentHashMap<String, String>()
+
+    private fun englishKey(info: LauncherActivityInfo) = info.componentName.flattenToString() + "|" + info.applicationInfo.sourceDir
+
+    private fun translated() = context.resources.configuration.locales[0].language != Locale.ENGLISH.language
+
+    private fun englishOf(
+        info: LauncherActivityInfo,
+        label: String,
+    ): String? = englishNames[englishKey(info)]?.takeIf { it.isNotEmpty() && !it.equals(label, ignoreCase = true) }
+
+    private fun readEnglish(info: LauncherActivityInfo): String? {
+        val app = info.applicationInfo
+        if (Build.VERSION.SDK_INT < 33 && info.user != Process.myUserHandle()) return ""
+        return try {
+            val activity = if (Build.VERSION.SDK_INT >= 31) info.activityInfo else context.packageManager.getActivityInfo(info.componentName, 0)
+            if (activity.nonLocalizedLabel != null) return ""
+            val res = activity.labelRes.takeIf { it != 0 } ?: if (app.nonLocalizedLabel != null) return "" else app.labelRes
+            if (res == 0) return ""
+            val english = Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) }
+            val resources =
+                if (Build.VERSION.SDK_INT >= 33) {
+                    context.packageManager.getResourcesForApplication(app, english)
+                } else {
+                    context.createPackageContext(app.packageName, 0).createConfigurationContext(english).resources
+                }
+            resources.getText(res).toString().trim()
+        } catch (e: Exception) {
+            null
+        }
+    }
 
     private val iconPx = (52 * context.resources.displayMetrics.density).toInt().coerceAtLeast(48)
 
@@ -492,7 +531,10 @@ class AndroidAppCatalog(
                                         .onFailure { Log.w(TAG, "cannot list apps in $user", it) }
                                         .getOrDefault(emptyList())
                                         .filter { it.componentName.packageName != context.packageName }
-                                        .map { it to AndroidApp(it.label.toString(), it.componentName, user, profile, it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0, clone = clone) }
+                                        .map {
+                                            val label = it.label.toString()
+                                            it to AndroidApp(label, it.componentName, user, profile, it.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0, clone = clone, english = englishOf(it, label))
+                                        }
                                 }
                                 .sortedWith(compareBy({ it.second.label.lowercase() }, { it.second.profile != null }))
                         }
@@ -531,6 +573,24 @@ class AndroidAppCatalog(
                 // Apps change a shortcut's icon without an update.
                 for ((info, shortcut) in made) {
                     if (info != null) loadIcon(shortcut.key, shortcut.profile, shortcut.clone) { launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi) }
+                }
+                naming?.cancel()
+                val unread = if (translated()) infos.filter { !englishNames.containsKey(englishKey(it.first)) } else emptyList()
+                if (unread.isNotEmpty()) {
+                    naming =
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                for ((info, _) in unread) {
+                                    ensureActive()
+                                    readEnglish(info)?.let { englishNames[englishKey(info)] = it }
+                                }
+                            }
+                            val named = infos.map { (info, app) -> app.copy(english = englishOf(info, app.label)) }
+                            if (named != apps.toList() && apps.toList() == infos.map { it.second }) {
+                                apps.clear()
+                                apps += named
+                            }
+                        }
                 }
             }
     }

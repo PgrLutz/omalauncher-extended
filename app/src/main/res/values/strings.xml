@@ -12,4 +12,14 @@
     <string name="activity_settings">Settings</string>
     <!-- In Android's notification access settings. -->
     <string name="notification_listener">Omalauncher widgets</string>
+    <string name="qs_linux_label">Linux</string>
+    <string name="qs_linux_running">running</string>
+    <string name="qs_linux_stopped">stopped</string>
+    <string name="qs_linux_starting">starting…</string>
+    <string name="qs_linux_restarting">restarting…</string>
+    <string name="qs_linux_setup">set up</string>
+    <string name="qs_terminal_label">Terminal</string>
+    <string name="qs_terminal_ready">open</string>
+    <string name="qs_search_label">Spotlight</string>
+    <string name="qs_search_subtitle">search</string>
 </resources>

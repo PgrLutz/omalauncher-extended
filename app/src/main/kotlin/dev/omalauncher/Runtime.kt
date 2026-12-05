@@ -85,6 +85,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -199,6 +200,9 @@ class Runtime(
     private var linuxJob: Job? = null
 
     var linuxStopped by mutableStateOf(prefs.getBoolean(LINUX_STOPPED, false))
+        private set
+
+    var linuxRestarting by mutableStateOf(false)
         private set
 
     private fun saveStopped(stopped: Boolean) {
@@ -343,6 +347,18 @@ class Runtime(
         if (bootstrap.isInstalled) onLinuxReady() else setService(false)
     }
 
+    private suspend fun shutdownLinuxServices() {
+        linux = false
+        terminalWindows.closeAll()
+        widgets.linuxChanged(false)
+        audio.stop()
+        sessionBus.stop()
+        computerLink.linuxChanged(false)
+        deviceSync.linuxChanged(false)
+        withContext(Dispatchers.IO) { proot.stop() }
+        setService(false)
+    }
+
     fun stopLinux() {
         if (linuxStopped || !bootstrap.isInstalled) return
         saveStopped(true)
@@ -350,14 +366,9 @@ class Runtime(
         linuxJob =
             scope.launch {
                 before?.join()
-                linux = false
-                widgets.linuxChanged(false)
-                audio.stop()
-                sessionBus.stop()
-                computerLink.linuxChanged(false)
-                deviceSync.linuxChanged(false)
-                withContext(Dispatchers.IO) { proot.stop() }
-                setService(false)
+                pacman.lock.withLock {
+                    shutdownLinuxServices()
+                }
             }
     }
 
@@ -371,6 +382,27 @@ class Runtime(
                 withContext(Dispatchers.IO) { proot.ensureChrootScript() }
                 proot.stopped = false
                 withService { bootstrap.run() }
+            }
+    }
+
+    fun restartLinux() {
+        if (!bootstrap.isInstalled || linuxRestarting) return
+        linuxRestarting = true
+        saveStopped(false)
+        val before = linuxJob
+        linuxJob =
+            scope.launch {
+                try {
+                    before?.join()
+                    pacman.lock.withLock {
+                        shutdownLinuxServices()
+                    }
+                    withContext(Dispatchers.IO) { proot.ensureChrootScript() }
+                    proot.stopped = false
+                    withService { bootstrap.run() }
+                } finally {
+                    linuxRestarting = false
+                }
             }
     }
 
@@ -644,8 +676,29 @@ class Runtime(
         launchApp(app.exec)
     }
 
+    fun showWindow(handle: String): Boolean =
+        wm.windowByHandle(handle)?.let(::bringToFront)
+            ?: terminalWindows[handle]?.let { bringTaskToFront(it.id) }
+            ?: false
+
+    fun appOfWindow(window: XdgToplevel): LinuxApp? {
+        val label = displayName(window.appId, window.title)
+        val name = agentOf(window.appId, label)?.name ?: label
+        return linuxApps.apps.firstOrNull { it.name == name }
+    }
+
+    fun appOfTerminal(window: TerminalWindows.Window): LinuxApp? {
+        val name = window.agent?.name ?: window.name
+        return linuxApps.apps.firstOrNull { it.name == name }
+            ?: linuxApps.apps.firstOrNull { it.name == "Terminal" }
+    }
+
     private fun bringToFront(window: XdgToplevel): Boolean {
         val handle = wm.handleOf(window) ?: return false
+        return bringTaskToFront(handle)
+    }
+
+    private fun bringTaskToFront(handle: String): Boolean {
         val task =
             context.getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
                 runCatching { it.taskInfo?.baseIntent?.data?.lastPathSegment }.getOrNull() == handle

@@ -105,6 +105,24 @@ class StyleTest {
         assertFalse(decoded.style[Style.KEYBOARD_BUTTON])
     }
 
+    @Test fun drawerAndBarSettingsDecodeCleanly() {
+        assertEquals("follow", Style()[Style.DRAWER_ICONS])
+        assertTrue(Style()[Style.BAR_SEARCH_ACTIONS])
+        assertTrue(Style()[Style.DRAWER_KEYBOARD])
+        val decoded =
+            StyleFile.decode(
+                mapOf(
+                    "icons.drawer" to "colored",
+                    "bar.search-actions" to false,
+                    "drawer.keyboard" to false,
+                ),
+            )
+        assertEquals(emptyList<String>(), decoded.problems)
+        assertEquals("colored", decoded.style[Style.DRAWER_ICONS])
+        assertFalse(decoded.style[Style.BAR_SEARCH_ACTIONS])
+        assertFalse(decoded.style[Style.DRAWER_KEYBOARD])
+    }
+
     @Test fun eachBarHasItsOwnBorderWidth() {
         val decoded = StyleFile.decode(mapOf("status-bar.border-width" to 0.0, "navigation-bar.border-width" to 9.0))
         assertEquals(0.0, decoded.style[Style.STATUS_BAR.borderWidth], 0.0)

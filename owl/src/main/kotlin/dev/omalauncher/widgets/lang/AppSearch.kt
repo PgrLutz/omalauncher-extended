@@ -59,6 +59,16 @@ fun matchScore(
     query: String,
 ): Int = score(foldAccents(name), Query(query))
 
+fun aliasScore(
+    alias: String?,
+    query: String,
+): Int = if (alias == null) 0 else aliasScore(alias, Query(query))
+
+private fun aliasScore(
+    alias: String,
+    query: Query,
+): Int = if ('\n' !in alias) score(foldAccents(alias), query) else alias.split('\n').maxOf { score(foldAccents(it), query) }
+
 private fun score(
     n: String,
     query: Query,
@@ -114,7 +124,7 @@ fun <T> rankMatches(
     for (item in items) {
         val n = name(item)
         val folded = foldAccents(n)
-        val s = maxOf(score(folded, q), alias(item)?.let { score(foldAccents(it), q) } ?: 0)
+        val s = maxOf(score(folded, q), alias(item)?.let { aliasScore(it, q) } ?: 0)
         if (s > 0) hits += Ranked(item, s, s + boost(item).coerceIn(0, 99), n.length, folded)
     }
     hits.sortWith(compareByDescending<Ranked<T>> { it.order }.thenBy { it.length }.thenBy { it.folded })

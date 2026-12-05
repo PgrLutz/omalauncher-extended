@@ -84,20 +84,28 @@ class Gestures(
         const val NONE = "none"
         const val QUICK_SETTINGS = "quick-settings"
         const val NOTIFICATIONS = "notifications"
+        const val SEARCH = "search"
         const val SLEEP = "sleep"
         const val SCREENSHOT = "screenshot"
         const val POWER_MENU = "power-menu"
         private const val OLD_SWIPE_UP = "gesture_swipe_up"
         private const val MOVED = "gestures_in_style"
 
-        fun isSystemShade(choice: String): Boolean = choice == QUICK_SETTINGS || choice == NOTIFICATIONS || choice == SLEEP || choice == SCREENSHOT || choice == POWER_MENU
+        fun isSystemShade(choice: String): Boolean = choice == QUICK_SETTINGS || choice == NOTIFICATIONS || choice == SEARCH || choice == SLEEP || choice == SCREENSHOT || choice == POWER_MENU
     }
 }
 
 internal fun Runtime.panelOf(choice: String) = choice.takeIf { it != Gestures.NONE && !Gestures.isSystemShade(it) }?.takeIf { widgets.panelInstance(it) != null }
 
-internal fun Runtime.expandShade(choice: String): Boolean {
+internal fun Runtime.expandShade(
+    choice: String,
+    onSearch: () -> Unit = {},
+): Boolean {
     if (!Gestures.isSystemShade(choice)) return false
+    if (choice == Gestures.SEARCH) {
+        onSearch()
+        return true
+    }
     val ctx = gestures.context
     thread(name = "ksu-gesture", isDaemon = true) {
         when (choice) {
@@ -125,6 +133,7 @@ internal fun Runtime.gestureLabel(choice: String) =
         Gestures.NONE -> gestures.context.getString(R.string.gestures_nothing)
         Gestures.QUICK_SETTINGS -> gestures.context.getString(R.string.gestures_quick_settings)
         Gestures.NOTIFICATIONS -> gestures.context.getString(R.string.gestures_notifications)
+        Gestures.SEARCH -> gestures.context.getString(R.string.gestures_search)
         Gestures.SLEEP -> gestures.context.getString(R.string.gestures_sleep)
         Gestures.SCREENSHOT -> gestures.context.getString(R.string.gestures_screenshot)
         Gestures.POWER_MENU -> gestures.context.getString(R.string.gestures_power_menu)
@@ -211,7 +220,7 @@ internal fun Modifier.homeSwipe(
                         drag.distance += dy
                         if (!drag.triggered && drag.distance >= shadeThreshold) {
                             drag.triggered = true
-                            runtime.expandShade(gestures.swipeDown)
+                            runtime.expandShade(gestures.swipeDown) { state.promptRequest = PromptRequest.Type }
                         }
                     }
                     else -> {}
@@ -227,7 +236,7 @@ internal fun Modifier.homeSwipe(
             when (drag.kind) {
                 HomeDrag.Drawer -> state.settle(velocity)
                 HomeDrag.Pull -> state.settlePull(velocity)
-                HomeDrag.Shade -> if (!drag.triggered && velocity > 400f) runtime.expandShade(gestures.swipeDown)
+                HomeDrag.Shade -> if (!drag.triggered && velocity > 400f) runtime.expandShade(gestures.swipeDown) { state.promptRequest = PromptRequest.Type }
                 else -> {}
             }
             drag.kind = HomeDrag.Undecided
@@ -240,12 +249,13 @@ internal fun Modifier.homeSwipe(
 @Composable
 internal fun Modifier.homeDoubleTap(
     runtime: Runtime,
+    state: LauncherState,
     enabled: Boolean = true,
 ): Modifier {
     val choice = runtime.gestures.doubleTap
     if (!enabled || !Gestures.isSystemShade(choice)) return this
     return pointerInput(choice) {
-        detectTapGestures(onDoubleTap = { runtime.expandShade(choice) })
+        detectTapGestures(onDoubleTap = { runtime.expandShade(choice) { state.promptRequest = PromptRequest.Type } })
     }
 }
 
@@ -303,6 +313,7 @@ fun GesturesScreen(
         listOf(
             Gestures.QUICK_SETTINGS to stringResource(R.string.gestures_quick_settings),
             Gestures.NOTIFICATIONS to stringResource(R.string.gestures_notifications),
+            Gestures.SEARCH to stringResource(R.string.gestures_search),
             Gestures.SLEEP to stringResource(R.string.gestures_sleep),
             Gestures.SCREENSHOT to stringResource(R.string.gestures_screenshot),
             Gestures.POWER_MENU to stringResource(R.string.gestures_power_menu),

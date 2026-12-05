@@ -71,6 +71,13 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <intent>
+            <action android:name="com.google.android.googlequicksearchbox.TEXT_ASSIST" />
+        </intent>
+        <intent>
+            <action android:name="com.google.android.googlequicksearchbox.MUSIC_SEARCH" />
+        </intent>
     </queries>
 
     <application
@@ -432,6 +439,39 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs a user-started Linux environment and its display server" />
+        </service>
+
+        <service
+            android:name=".tiles.LinuxTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_linux"
+            android:label="@string/qs_linux_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tiles.TerminalTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_terminal"
+            android:label="@string/qs_terminal_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tiles.SearchTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_search"
+            android:label="@string/qs_search_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
         </service>
     </application>
 </manifest>

@@ -1421,6 +1421,36 @@ class LangTest {
         assertTrue(compileError(src.replace("owl: 21", "owl: 20")).contains("android.motion needs owl 21"))
     }
 
+    @Test fun androidWindows() {
+        val src = "widget {\n meta { owl: 26 }\n source w = android.windows\n for x in w key x.key { Text { text: x.name; onTap: open(x.key) } } }"
+        val p = Compiler.compile(src)
+        assertEquals("android.windows", (p.globals.single() as Global.Source).kind)
+        assertTrue(!p.needsLinux)
+        assertEquals(listOf("read the open Linux windows (names and titles)"), p.commands)
+        assertEquals(
+            listOf("sees the titles of open Linux windows (folders, files, commands); check nothing sends them elsewhere"),
+            Review.risks(p.commands).map { it.removePrefix("command ").substringBefore(": ") },
+        )
+        assertTrue(compileError(src.replace("owl: 26", "owl: 25")).contains("android.windows needs owl 26"))
+    }
+
+    @Test fun androidSettings() {
+        val src = "widget {\n meta { owl: 26 }\n source st = android.settings\n for s in rank(st.items, \"jas\") key s.name + s.screen { Text { text: s.name; onTap: settings(\"search:\" + s.name) } } }"
+        val p = Compiler.compile(src)
+        assertEquals("android.settings", (p.globals.single() as Global.Source).kind)
+        assertTrue(!p.needsLinux)
+        assertEquals(emptyList<String>(), p.commands)
+        assertTrue(compileError(src.replace("owl: 26", "owl: 25")).contains("android.settings needs owl 26"))
+    }
+
+    @Test fun nativeSearchAction() {
+        val src = "widget {\n meta { owl: 29 }\n Text { text: \"s\"; onTap: { search(\"qsb\"); search(\"lens\"); search(\"song\"); search(\"ai\", \"pixel\"); search(\"google\", \"arch\") } } }"
+        val p = Compiler.compile(src)
+        assertTrue(!p.needsLinux)
+        assertTrue(compileError(src.replace("owl: 29", "owl: 28")).contains("search needs owl 29"))
+        assertTrue(compileError("widget {\n meta { owl: 29 }\n Text { text: \"s\"; onTap: search(\"bing\", \"x\") } }").contains("search takes"))
+    }
+
     @Test fun everyFrame() {
         val src = "widget {\n meta { owl: 21 }\n state x = 0\n every frame { x = x + 100 * dt }\n Text { text: x } }"
         val p = Compiler.compile(src)
@@ -1762,7 +1792,9 @@ class LangTest {
         compileError("widget {\n meta { owl: 13 }\n Text { text: 1; onTap: notification(\"clear\", \"k\") } }").let { assertTrue(it, it.contains("notification(\"clear\")")) }
         compileError("widget {\n meta { owl: 13 }\n Text { text: 1; onTap: notification(\"reply\", \"k\") } }").let { assertTrue(it, it.contains("notification(\"reply\", key, text)")) }
         compileError("widget {\n meta { owl: 13 }\n Text { text: 1; onTap: notification(\"open\") } }").let { assertTrue(it, it.contains("notification(\"open\", key)")) }
-        assertTrue(compileError("widget {\n meta { owl: 13 }\n Text { text: 1; onTap: settings(\"hotspot\") } }").contains("settings takes"))
+        assertTrue(compileError("widget {\n meta { owl: 13 }\n Text { text: 1; onTap: settings(\"gestures\") } }").contains("settings takes"))
+        Compiler.compile("widget {\n meta { owl: 13 }\n Text { text: 1; onTap: { settings(\"hotspot\"); settings(\"storage\"); settings(\"search\"); settings(\"search:wifi\") } } }")
+        assertTrue(compileError("widget {\n meta { owl: 13 }\n Text { text: 1; onTap: settings(\"storage:x\") } }").contains("settings takes"))
         assertTrue(compileError("widget {\n meta { owl: 13 }\n Text { text: 1; onTap: volume(30, \"call\") } }").contains("volume's stream is"))
     }
 

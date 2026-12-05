@@ -10,6 +10,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -81,6 +82,7 @@ import dev.omalauncher.linux.Agent
 import dev.omalauncher.linux.agentInvocation
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.gestures.detectTapGestures
+import dev.omalauncher.system.SearchIntents
 import dev.omalauncher.system.hasPermission
 import dev.omalauncher.ui.ChoicePopup
 import dev.omalauncher.ui.EdgeGap
@@ -194,6 +196,7 @@ internal fun PromptBar(
     LaunchedEffect(state.promptRequest) {
         when (state.promptRequest) {
             PromptRequest.Type -> {
+                if (!panelShown) state.open()
                 focus.requestFocus()
                 keyboard?.show()
             }
@@ -210,8 +213,15 @@ internal fun PromptBar(
     LaunchedEffect(panelShown) {
         // Focusing the field can raise the soft keyboard.
         if (panelShown && !speech.listening) {
-            focus.requestFocus()
-            if (runtime.widgets.drawerPanel()?.let { runtime.widgets.panelInstance(it) }?.second?.program?.keyboard != false) keyboard?.show() else keyboard?.hide()
+            val openKeyboard =
+                LauncherStyle.drawerKeyboard &&
+                    runtime.widgets.drawerPanel()?.let { runtime.widgets.panelInstance(it) }?.second?.program?.keyboard != false
+            if (openKeyboard) {
+                focus.requestFocus()
+                keyboard?.show()
+            } else if (!focused) {
+                keyboard?.hide()
+            }
         } else if (!panelShown && focused) {
             focusManager.clearFocus()
             keyboard?.hide()
@@ -329,6 +339,30 @@ internal fun PromptBar(
                         Modifier.clickable(onClick = ::submit).padding(horizontal = 10.dp, vertical = 12.dp),
                     ) { BasicText(enter, style = Mono.copy(color = Palette.accent)) }
                 }
+                if (LauncherStyle.barSearchActions && text.isEmpty() && !listening) {
+                    QuickSearchButton(
+                        onClick = {
+                            state.closeNow()
+                            SearchIntents.openGoogleQsb(context)
+                        },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            state.closeNow()
+                            SearchIntents.openGoogleAi(context)
+                        },
+                    ) { GoogleSearchIcon(Palette.muted) }
+                    QuickSearchButton(
+                        onClick = {
+                            state.closeNow()
+                            SearchIntents.openGoogleLens(context)
+                        },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            state.closeNow()
+                            SearchIntents.openSongSearch(context)
+                        },
+                    ) { LensIcon(Palette.muted) }
+                }
                 MicButton(
                     listening = listening,
                     voice = opensVoice,
@@ -356,6 +390,60 @@ internal fun PromptBar(
 }
 
 private const val HOLD_MILLIS = 250L
+
+@Composable
+private fun QuickSearchButton(
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .width(38.dp)
+            .height(PromptBarHeight)
+            .keyActivated(onClick, onLongClick, ring = true)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        contentAlignment = Alignment.Center,
+    ) { icon() }
+}
+
+@Composable
+private fun GoogleSearchIcon(color: Color) {
+    Canvas(Modifier.size(19.dp)) {
+        val u = size.width / 24f
+        val stroke = Stroke(2.2f * u, cap = StrokeCap.Round)
+        drawArc(
+            color,
+            startAngle = -42f,
+            sweepAngle = -276f,
+            useCenter = false,
+            topLeft = Offset(3.5f * u, 3.5f * u),
+            size = Size(17f * u, 17f * u),
+            style = stroke,
+        )
+        drawLine(
+            color,
+            Offset(12.5f * u, 12f * u),
+            Offset(20.5f * u, 12f * u),
+            2.2f * u,
+            StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun LensIcon(color: Color) {
+    Canvas(Modifier.size(19.dp)) {
+        val u = size.width / 24f
+        val stroke = Stroke(2f * u, cap = StrokeCap.Round)
+        val r = 4.5f * u
+        drawArc(color, 180f, 90f, false, Offset(3.5f * u, 3.5f * u), Size(r * 2, r * 2), style = stroke)
+        drawArc(color, 270f, 90f, false, Offset(20.5f * u - r * 2, 3.5f * u), Size(r * 2, r * 2), style = stroke)
+        drawArc(color, 90f, 90f, false, Offset(3.5f * u, 20.5f * u - r * 2), Size(r * 2, r * 2), style = stroke)
+        drawCircle(color, 3.2f * u, Offset(12f * u, 12f * u), style = stroke)
+        drawCircle(color, 1.8f * u, Offset(18.2f * u, 18.2f * u))
+    }
+}
 
 @Composable
 private fun MicButton(

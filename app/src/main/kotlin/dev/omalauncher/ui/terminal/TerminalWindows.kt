@@ -3,6 +3,7 @@ package dev.omalauncher.ui.terminal
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.MainThread
+import androidx.compose.runtime.mutableStateListOf
 import dev.omalauncher.linux.Agent
 import dev.omalauncher.linux.Proot
 import dev.omalauncher.terminal.TerminalSession
@@ -34,6 +35,7 @@ class TerminalWindows(
     }
 
     private val open = HashMap<String, Window>()
+    val windows = mutableStateListOf<Window>()
 
     /** Ids are per process, as WindowManager's handles: a Recents card from before a restart finds no window. */
     private val process = System.currentTimeMillis().toString(36)
@@ -44,7 +46,11 @@ class TerminalWindows(
         name: String,
         agent: Agent?,
         ownSize: Double?,
-    ): Window = Window("$process-${next++}", command, name, agent, ownSize).also { open[it.id] = it }
+    ): Window =
+        Window("$process-${next++}", command, name, agent, ownSize).also {
+            open[it.id] = it
+            windows += it
+        }
 
     operator fun get(id: String?): Window? = open[id]
 
@@ -64,13 +70,19 @@ class TerminalWindows(
     /** Hangs its terminal up, as closing foot's window does. */
     fun close(window: Window) {
         open.remove(window.id)
+        windows.remove(window)
         window.session?.close()
+    }
+
+    fun closeAll() {
+        for (window in windows.toList()) end(window)
     }
 
     private fun end(window: Window) {
         if (window.ended) return
         window.ended = true
         open.remove(window.id)
+        windows.remove(window)
         window.onEnd?.invoke() ?: window.session?.close()
     }
 

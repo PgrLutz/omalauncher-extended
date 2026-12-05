@@ -165,10 +165,13 @@ fun StyleScreen(
             Heading(R.string.style_home_screen)
             val style = runtime.style
             Flag(R.string.style_icons, R.string.style_monochrome, R.string.style_colored, style, Style.MONOCHROME_ICONS)
+            DrawerIconsOption(style)
             IconPackOption(style)
             Flag(R.string.style_home_apps, R.string.style_boxed, R.string.style_icon_only, style, Style.APP_TILES)
             Flag(R.string.style_recent_apps, R.string.style_shown, R.string.style_hidden, style, Style.RECENT_APPS)
             if (style.style[Style.RECENT_APPS]) BarFileOption(runtime, onAgent, STRIP_TEXTS)
+            Flag(R.string.style_bar_search, R.string.style_shown, R.string.style_hidden, style, Style.BAR_SEARCH_ACTIONS)
+            Flag(R.string.style_drawer_keyboard, R.string.style_shown, R.string.style_hidden, style, Style.DRAWER_KEYBOARD)
             Flag(R.string.style_empty_page_left, R.string.style_shown, R.string.style_hidden, style, Style.EMPTY_PAGE_LEFT)
             Flag(R.string.style_empty_page_right, R.string.style_shown, R.string.style_hidden, style, Style.EMPTY_PAGE_RIGHT)
             CountOption(R.string.style_columns, Style.COLUMNS, style)
@@ -686,6 +689,21 @@ private fun Heading(
 ) {
     ActionsRow(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 6.dp), actions) {
         BasicText(stringResource(text), style = Mono.copy(color = Palette.accent), softWrap = false)
+    }
+}
+
+@Composable
+private fun DrawerIconsOption(style: StyleStore) {
+    val follow = stringResource(R.string.style_drawer_icons_follow)
+    val mono = stringResource(R.string.style_monochrome)
+    val colored = stringResource(R.string.style_colored)
+    val options = listOf("follow" to follow, "monochrome" to mono, "colored" to colored)
+    val selected = options.firstOrNull { it.first == style.style[Style.DRAWER_ICONS] } ?: options.first()
+    DropdownOption(
+        stringResource(R.string.style_drawer_icons),
+        value = { BasicText(selected.second, Modifier.weight(1f, fill = false), style = Mono.copy(color = Palette.foreground), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    ) { close ->
+        ChoicePopup(options, selected, BelowAnchorStart, onDismiss = close, onPick = { pick -> style.update { it.with(Style.DRAWER_ICONS, pick.first) } }, label = { it.second })
     }
 }
 

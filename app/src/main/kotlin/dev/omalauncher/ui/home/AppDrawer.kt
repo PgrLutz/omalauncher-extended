@@ -97,7 +97,7 @@ internal sealed interface AppHit {
         override val key get() = "a:" + app.key
         override val label get() = app.label
         override val spoken get() = app.spoken
-        override val alias get() = if (app.profile != null) "${app.label} ${if (app.clone) "clone" else "work"}" else null
+        override val alias get() = searchAlias(app.label, app.english, app.profile?.let { if (app.clone) "clone" else "work" })
 
         override val hasDot get() = NotificationDots.has(app.component.packageName, app.profile)
 
@@ -125,6 +125,12 @@ internal sealed interface AppHit {
     }
 }
 
+internal fun searchAlias(
+    label: String,
+    english: String?,
+    badge: String?,
+): String? = listOfNotNull(badge?.let { "$label $it" }, english?.let { if (badge != null) "$it $badge" else it }).joinToString("\n").ifEmpty { null }
+
 internal fun allApps(runtime: Runtime): List<AppHit> =
     runtime.widgets.apps().map { AppHit.Owl(it) } + runtime.linuxApps.apps.map { AppHit.Linux(it) } + runtime.androidApps.apps.map { AppHit.Android(it) } +
         runtime.androidApps.shortcuts.map { AppHit.Shortcut(it) }
@@ -142,6 +148,7 @@ internal class AppHandlers(
     val removeOwl: (WidgetSpec) -> Unit,
     val forceStop: (AndroidApp) -> Unit = {},
     val freeze: (AndroidApp) -> Unit = {},
+    val leave: () -> Unit = {},
 )
 
 /** What `android.drawer` and `android.recent` call its kind. */
@@ -232,6 +239,12 @@ internal fun appIconOf(
         "a", "s" -> (if (mono) runtime.androidApps.masks else runtime.androidApps.icons)[id]
         "l" -> (if (mono) runtime.linuxApps.masks else runtime.linuxApps.icons)[id]
         "o" -> runtime.widgets.apps().firstOrNull { it.file.name == id }?.let { runtime.owlIcon(it, mono) }
+        "w" -> {
+            val app =
+                runtime.wm.windowByHandle(id)?.let(runtime::appOfWindow)
+                    ?: runtime.terminalWindows[id]?.let(runtime::appOfTerminal)
+            app?.let { (if (mono) runtime.linuxApps.masks else runtime.linuxApps.icons)[it.id] }
+        }
         else -> null
     }
 }

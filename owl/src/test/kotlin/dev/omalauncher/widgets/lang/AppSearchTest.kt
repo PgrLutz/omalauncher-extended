@@ -53,6 +53,17 @@ class AppSearchTest {
         assertEquals("Calculator", ranked.last().first)
     }
 
+    @Test fun eachAliasLineIsANameOfItsOwn() {
+        val settings = listOf("Nastavení" to "Settings", "Nastavení" to "Nastavení work\nSettings work", "Kalkulačka" to "Calculator")
+        val ranked = { q: String -> rankMatches(settings, q, { it.first }, alias = { it.second }) }
+        assertEquals(listOf("Settings", "Nastavení work\nSettings work"), ranked("settings").map { it.first.second })
+        assertEquals(600, ranked("settings").first().second)
+        assertEquals(600, ranked("settings work").first().second)
+        assertEquals(500, ranked("calc").first().second)
+        assertTrue(isStrongMatch(aliasScore("Nastavení work\nSettings work", "sett"), "sett"))
+        assertEquals(0, aliasScore(null, "sett"))
+    }
+
     @Test fun aliasFindsWorkCopy() {
         val copies = listOf("WhatsApp" to null, "WhatsApp" to "WhatsApp work")
         val ranked = { q: String, boost: (Pair<String, String?>) -> Int -> rankMatches(copies, q, { it.first }, boost, alias = { it.second }) }

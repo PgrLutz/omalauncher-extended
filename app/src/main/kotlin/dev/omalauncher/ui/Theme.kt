@@ -115,6 +115,18 @@ object LauncherStyle {
 
     val monochromeIcons get() = style[Style.MONOCHROME_ICONS]
 
+    val monochromeDrawerIcons: Boolean
+        get() =
+            when (style[Style.DRAWER_ICONS]) {
+                "monochrome" -> true
+                "colored" -> false
+                else -> monochromeIcons
+            }
+
+    val barSearchActions get() = style[Style.BAR_SEARCH_ACTIONS]
+
+    val drawerKeyboard get() = style[Style.DRAWER_KEYBOARD]
+
     val bareAppIcons get() = !style[Style.APP_TILES]
 
     val recentApps get() = style[Style.RECENT_APPS]

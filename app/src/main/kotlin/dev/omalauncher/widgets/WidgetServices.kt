@@ -56,6 +56,7 @@ import dev.omalauncher.net.WebSocket
 import dev.omalauncher.net.LocalNetwork
 import dev.omalauncher.net.openHttp
 import dev.omalauncher.net.pin
+import dev.omalauncher.system.SearchIntents
 import dev.omalauncher.system.openUrl
 import dev.omalauncher.system.readUpTo
 import dev.omalauncher.widgets.lang.sha256Hex
@@ -101,6 +102,7 @@ import dev.omalauncher.widgets.runtime.Notifications
 import dev.omalauncher.widgets.runtime.PhoneCalls
 import dev.omalauncher.widgets.runtime.PhoneSms
 import dev.omalauncher.widgets.runtime.Services
+import dev.omalauncher.widgets.runtime.SettingsIndex
 import dev.omalauncher.widgets.runtime.Sim
 import dev.omalauncher.widgets.runtime.Streams
 import dev.omalauncher.widgets.runtime.SystemPanels
@@ -147,6 +149,10 @@ private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 
 private const val DRAWER_EVERY_MS = 200L
 
+internal const val WINDOW_KEY = "w:"
+
+private const val WINDOWS_EVERY_MS = 1000L
+
 private const val STRIP_APPS = 20
 
 private const val MAX_OFFERED = 64
@@ -179,6 +185,7 @@ class WidgetServices(
     val calls = PhoneCalls(context, media)
     val sms = PhoneSms(context)
     private val panels = SystemPanels(context)
+    private val settingsIndex = SettingsIndex(context)
 
     var launcherAction: ((String) -> Unit)? = null
 
@@ -225,6 +232,7 @@ class WidgetServices(
             "apps" -> apps()
             "agents" -> agents()
             "recent" -> recent()
+            "windows" -> windows()
             "drawer" -> drawer()
             "strip" -> strip()
             "modifiers" -> modifiers()
@@ -249,10 +257,18 @@ class WidgetServices(
             "calendar" -> runtime.calendar.updates()
             "calls" -> calls.updates()
             "sms" -> sms.updates()
+            "settings" -> settingsIndex.updates()
             "airpods" -> airpods.updates()
             "apps" -> snapshotFlow { apps() }.flowOn(Dispatchers.Default)
             "agents" -> snapshotFlow { agents() }
             "recent" -> snapshotFlow { recent() }
+            "windows" ->
+                snapshotFlow { windows() }
+                    .conflate()
+                    .transform {
+                        emit(it)
+                        delay(WINDOWS_EVERY_MS)
+                    }
             "strip" -> snapshotFlow { strip() }
             "modifiers" -> snapshotFlow { modifiers() }
             "drawer" -> runtime.bootstrap.state.map(::linuxWord).distinctUntilChanged().flatMapLatest { snapshotFlow { drawer() } }
@@ -306,6 +322,8 @@ class WidgetServices(
     override fun launcherIcon(key: String) =
         offered[key]?.let { (_, s) -> if (LauncherStyle.monochromeIcons) s.mask else s.icon } ?: appIconOf(runtime, key, LauncherStyle.monochromeIcons)
 
+    override fun launcherColor(key: String) = offered[key]?.let { (_, s) -> s.icon } ?: appIconOf(runtime, key, mono = false)
+
     override fun launcherMask(key: String) = offered[key]?.let { (_, s) -> s.mask } ?: appIconOf(runtime, key, mono = true)
 
     private val offered = ConcurrentHashMap<String, Pair<ShortcutMenu, OfferedShortcut>>()
@@ -325,7 +343,7 @@ class WidgetServices(
                     list.map { s ->
                         val k = "x:" + offeredCount++
                         offered[k] = menu to s
-                        Obj(mapOf("key" to Str(k), "name" to Str(s.label), "icon" to Str("icon:$k")))
+                        Obj(mapOf("key" to Str(k), "name" to Str(s.label), "icon" to Str("icon:$k"), "color" to Str("color:$k"), "mask" to Str("mask:$k")))
                     },
                 ),
             )
@@ -489,10 +507,45 @@ class WidgetServices(
             },
         )
 
+    private fun windows(): Value {
+        val wm = runtime.wm
+        val wayland =
+            wm.appWindows.mapNotNull { w ->
+                val handle = wm.handleOf(w) ?: return@mapNotNull null
+                Obj(
+                    mapOf(
+                        "key" to Str(WINDOW_KEY + handle),
+                        "appId" to Str(w.appId),
+                        "title" to Str(w.title),
+                        "name" to Str(runtime.displayName(w.appId, w.title)),
+                        "icon" to Str("icon:$WINDOW_KEY$handle"),
+                        "color" to Str("color:$WINDOW_KEY$handle"),
+                        "mask" to Str("mask:$WINDOW_KEY$handle"),
+                    ),
+                )
+            }
+        val terminals =
+            runtime.terminalWindows.windows.map { w ->
+                Obj(
+                    mapOf(
+                        "key" to Str(WINDOW_KEY + w.id),
+                        "appId" to Str(w.agent?.bin?.let { "omarchy.$it" } ?: "omaterminal"),
+                        "title" to Str(w.command?.takeIf { it.isNotBlank() } ?: w.name),
+                        "name" to Str(w.name),
+                        "icon" to Str("icon:$WINDOW_KEY${w.id}"),
+                        "color" to Str("color:$WINDOW_KEY${w.id}"),
+                        "mask" to Str("mask:$WINDOW_KEY${w.id}"),
+                    ),
+                )
+            }
+        return Lst((wayland + terminals).take(Builtins.MAX_LIST))
+    }
+
     /** The package manager took long enough per app for [voice] to freeze home: it's asked once for the whole list. */
     private fun appValue(
         hit: AppHit,
         voice: Boolean,
+        mono: Boolean,
     ): Value {
         val dot = hit.hasDot
         return Obj(
@@ -502,12 +555,12 @@ class WidgetServices(
                 "name" to Str(hit.label),
                 "label" to Str(if (dot) context.getString(R.string.home_app_has_notifications, hit.spoken) else hit.spoken),
                 "dot" to bool(dot),
-                "icon" to Str("icon:" + hit.key),
+                "icon" to Str((if (mono) "mask:" else "color:") + hit.key),
                 "mask" to Str("mask:" + hit.key),
                 "profile" to (hit.profileKind?.let(::Str) ?: Null),
                 "alias" to (hit.alias?.let(::Str) ?: Null),
                 "paused" to bool(hit.paused(runtime)),
-                "hasIcon" to bool(appIconOf(runtime, hit.key, LauncherStyle.monochromeIcons) != null),
+                "hasIcon" to bool(appIconOf(runtime, hit.key, mono) != null),
                 "initials" to Str(initials(hit.label)),
                 "actions" to Lst(hit.actionWords(voice = voice).map(::Str)),
                 "score" to Num(Math.round(runtime.usage.score(hit.key) * 10.0) / 10.0),
@@ -519,11 +572,12 @@ class WidgetServices(
     private fun strip(): Value {
         val apps = if (runtime.appsListed) recentApps(runtime, STRIP_APPS) else emptyList()
         val voice = runtime.voice.canTalk
+        val mono = LauncherStyle.monochromeIcons
         return Obj(
             mapOf(
-                "apps" to Lst(apps.map { appValue(it, voice) }),
+                "apps" to Lst(apps.map { appValue(it, voice, mono) }),
                 "vertical" to bool(runtime.widgets.stripVertical),
-                "monochrome" to bool(LauncherStyle.monochromeIcons),
+                "monochrome" to bool(mono),
                 "bare" to bool(LauncherStyle.bareAppIcons),
                 "border" to Col(null, LauncherStyle.tileBorder.toArgb()),
             ),
@@ -537,9 +591,10 @@ class WidgetServices(
                 apps.shortcuts.filter { !it.work }.map { AppHit.Shortcut(it) } + apps.apps.filter { !it.work }.map { AppHit.Android(it) } +
                 apps.shortcuts.filter { it.work }.map { AppHit.Shortcut(it) } + apps.apps.filter { it.work }.map { AppHit.Android(it) }
         val voice = runtime.voice.canTalk
-        val list = hits.take(Builtins.MAX_LIST).map { appValue(it, voice) }
+        val mono = LauncherStyle.monochromeDrawerIcons
+        val list = hits.take(Builtins.MAX_LIST).map { appValue(it, voice, mono) }
         val work = if (apps.workProfiles.isEmpty()) Null else Obj(mapOf("paused" to bool(apps.workProfiles.any { apps.paused(it) })))
-        return Obj(mapOf("apps" to Lst(list), "linux" to Str(linuxWord(runtime.bootstrap.state.value)), "monochrome" to bool(LauncherStyle.monochromeIcons), "work" to work, "updates" to Num((runtime.updates.pending?.count ?: 0).toDouble())))
+        return Obj(mapOf("apps" to Lst(list), "linux" to Str(linuxWord(runtime.bootstrap.state.value)), "monochrome" to bool(mono), "work" to work, "updates" to Num((runtime.updates.pending?.count ?: 0).toDouble())))
     }
 
     /** Android sends no broadcast when the battery's current changes, and phones disagree on its units and sign. */
@@ -628,7 +683,11 @@ class WidgetServices(
             "media" -> media.control(arg, args.getOrNull(1))
             "volume" -> volume.control(args[0], args.getOrNull(1).textOrNull())
             "notification" -> notifications.control(arg, args.getOrNull(1).textOrNull(), args.getOrNull(2))
-            "settings" -> panels.open(arg, media.playingPackage())
+            "settings" -> {
+                panels.open(arg, media.playingPackage())
+                if (arg.startsWith("search:")) appHandlers?.leave?.invoke()
+            }
+            "search" -> if (SearchIntents.open(context, arg, args.getOrNull(1)?.toString().orEmpty())) appHandlers?.leave?.invoke()
             "androidApp" -> openAndroidApp(arg)
             "copy" -> copy(arg)
             "notify" -> notify(arg, args.getOrNull(1).textOrNull())
@@ -913,6 +972,10 @@ class WidgetServices(
     }
 
     private fun openApp(key: String) {
+        if (key.startsWith(WINDOW_KEY)) {
+            if (runtime.showWindow(key.removePrefix(WINDOW_KEY))) appHandlers?.leave?.invoke()
+            return
+        }
         offered[key]?.let { (menu, s) -> return menu.open(s) }
         val hit = hitOf(key) ?: return
         appHandlers?.launch?.invoke(hit) ?: hit.open(runtime)
@@ -931,9 +994,10 @@ class WidgetServices(
     }
 
     private fun linuxWord(state: LinuxState) =
-        when (state) {
-            LinuxState.Installed -> "installed"
-            is LinuxState.Installing -> "installing"
+        when {
+            state == LinuxState.Installed && runtime.linuxStopped -> "off"
+            state == LinuxState.Installed -> "installed"
+            state is LinuxState.Installing -> "installing"
             else -> "missing"
         }
 

@@ -61,6 +61,7 @@ class KernelSuTest {
         }
 
         val androidSu = File("src/main/assets/android-su.sh")
+        assertTrue(androidSu.readText().contains("FIX_NULL_FDS"))
         val help = ProcessBuilder("/bin/sh", androidSu.absolutePath, "--help").redirectErrorStream(true).start()
         assertTrue(help.waitFor(10, TimeUnit.SECONDS))
         assertEquals(0, help.exitValue())

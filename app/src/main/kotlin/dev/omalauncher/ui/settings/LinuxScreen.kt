@@ -167,27 +167,33 @@ private fun Installed(runtime: Runtime) {
 private fun RunningRow(runtime: Runtime) {
     val stopped = runtime.linuxStopped
     val running = runtime.linuxRunning
+    val restarting = runtime.linuxRestarting
     var asked by remember { mutableStateOf(false) }
-    val confirm = asked && running && !stopped
+    val confirm = asked && running && !stopped && !restarting
     Column(Modifier.card(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 BasicText(stringResource(R.string.linux_session_title), style = Mono.copy(fontSize = TextSize.Item))
                 val status =
                     when {
+                        restarting -> R.string.linux_session_restarting
                         stopped -> R.string.linux_session_stopped
                         running -> R.string.linux_session_running
                         else -> R.string.linux_session_starting
                     }
                 BasicText(
                     stringResource(status),
-                    style = Mono.copy(color = if (running) Palette.green else Palette.muted, fontSize = TextSize.Small),
+                    style = Mono.copy(color = if (running && !restarting) Palette.green else Palette.muted, fontSize = TextSize.Small),
                 )
             }
             val passed = Modifier.takesPassedKeys().passesKeys()
             when {
+                restarting -> {}
                 stopped -> BracketAction(stringResource(R.string.linux_start), Palette.accent, passed, runtime::startLinux)
-                running && !confirm -> BracketAction(stringResource(R.string.linux_stop), Palette.red, passed) { asked = true }
+                running && !confirm -> {
+                    BracketAction(stringResource(R.string.linux_restart), Palette.accent, passed, runtime::restartLinux)
+                    BracketAction(stringResource(R.string.linux_stop), Palette.red, passed) { asked = true }
+                }
             }
         }
         if (confirm) {

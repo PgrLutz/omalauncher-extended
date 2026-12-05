@@ -269,15 +269,25 @@ class Proot(
         val q2 = shellQuote(rootAbsolute)
         val script =
             "r=$q1; r2=$q2; " +
+                "list_pids() { " +
                 "for p in /proc/[0-9]*; do " +
                 "pr=\$(readlink \"\$p/root\" 2>/dev/null); " +
-                "case \"\$pr\" in \"\$r\"|\"\$r2\") kill -9 \"\${p#/proc/}\" 2>/dev/null || true ;; esac; " +
+                "case \"\$pr\" in \"\$r\"|\"\$r2\") printf '%s ' \"\${p#/proc/}\" ;; esac; " +
+                "done; }; " +
+                "pids=\$(list_pids); " +
+                "if [ -n \"\$pids\" ]; then " +
+                "kill -TERM \$pids 2>/dev/null || true; " +
+                "for _ in 1 2 3 4 5; do " +
+                "pids=\$(list_pids); [ -z \"\$pids\" ] && break; sleep 0.2; " +
                 "done; " +
+                "[ -n \"\$pids\" ] && kill -9 \$pids 2>/dev/null || true; " +
+                "fi; " +
+                "sync 2>/dev/null || true; " +
                 "while read -r _d m _x; do " +
                 "case \"\$m\" in \"\$r\"/*|\"\$r2\"/*) printf '%s\\n' \"\$m\" ;; esac; " +
                 "done < /proc/mounts | sort -ru | " +
-                "while read -r m; do umount -l \"\$m\" 2>/dev/null || true; done"
-        runCatching { KernelSu.exec(script, timeoutSeconds = 10, mountMaster = true) }
+                "while read -r m; do umount \"\$m\" 2>/dev/null || umount -l \"\$m\" 2>/dev/null || true; done"
+        runCatching { KernelSu.exec(script, timeoutSeconds = 12, mountMaster = true) }
     }
 
     private fun command(
