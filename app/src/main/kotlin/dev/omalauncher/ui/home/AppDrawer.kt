@@ -148,6 +148,8 @@ internal class AppHandlers(
     val removeOwl: (WidgetSpec) -> Unit,
     val forceStop: (AndroidApp) -> Unit = {},
     val freeze: (AndroidApp) -> Unit = {},
+    val pinRecent: (AppHit) -> Unit = {},
+    val unpinRecent: (AppHit) -> Unit = {},
     val leave: () -> Unit = {},
 )
 
@@ -169,32 +171,41 @@ internal val AppHit.profileKind: String?
             else -> null
         }
 
-internal fun AppHit.actionWords(voice: Boolean = true): List<String> =
-    when (this) {
-        is AppHit.Linux -> listOf("pin")
-        is AppHit.Owl -> listOfNotNull("pin", "edit", if (voice) "voice" else null, "share", "remove")
+internal fun AppHit.actionWords(
+    voice: Boolean = true,
+    pinnedRecent: Boolean = false,
+): List<String> {
+    val recentWord = if (pinnedRecent) "unpinRecent" else "pinRecent"
+    return when (this) {
+        is AppHit.Linux -> listOf("pin", recentWord)
+        is AppHit.Owl -> listOfNotNull("pin", recentWord, "edit", if (voice) "voice" else null, "share", "remove")
         is AppHit.Android -> {
             val root = KernelSu.available()
             val self = app.component.packageName == "dev.omalauncher"
             listOfNotNull(
                 "pin",
+                recentWord,
                 "info",
                 if (root && !self) "forcestop" else null,
                 if (root && !self && !app.system) "freeze" else null,
                 if (app.system) null else "uninstall",
             )
         }
-        is AppHit.Shortcut -> listOf("pin", "remove")
+        is AppHit.Shortcut -> listOf("pin", recentWord, "remove")
     }
+}
 
 /** A word the app's menu doesn't offer does nothing: widgets call this through `appAction(...)`. */
 internal fun AppHit.act(
     word: String,
     handlers: AppHandlers,
+    pinnedRecent: Boolean = false,
 ) {
-    if (word !in actionWords()) return
+    if (word !in actionWords(pinnedRecent = pinnedRecent)) return
     when (word) {
         "pin" -> handlers.pin(this)
+        "pinRecent" -> handlers.pinRecent(this)
+        "unpinRecent" -> handlers.unpinRecent(this)
         "info" -> (this as? AppHit.Android)?.let { handlers.info(it.app) }
         "forcestop" -> (this as? AppHit.Android)?.let { handlers.forceStop(it.app) }
         "freeze" -> (this as? AppHit.Android)?.let { handlers.freeze(it.app) }

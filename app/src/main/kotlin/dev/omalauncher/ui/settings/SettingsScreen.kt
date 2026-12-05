@@ -266,9 +266,9 @@ private fun UpdatesBox(
     val linuxPending = linux && (updates.pending?.count ?: 0) > 0
     val pending = markets.flatMap { m -> m.updates.map { m to it } }
     val (held, ready) = pending.partition { (m, e) -> m.edited(e) }
-    val busy = updates.job is JobState.Working || updates.checking || engine.updating || markets.any { it.loading } || launcher.checking
+    val busy = updates.job is JobState.Working || updates.checking || engine.updating || markets.any { it.loading } || launcher.checking || launcher.updating
     val widgets = pending.isNotEmpty() || engine.updating || engine.updateError != null
-    val launcherShown = launcher.available || launcher.failed
+    val launcherShown = launcher.available || launcher.failed || launcher.updating
     if (!linux && !widgets && !launcherShown) return
     Column(
         Modifier.padding(bottom = 8.dp).card(),
@@ -294,6 +294,7 @@ private fun UpdatesBox(
                     BracketAction(stringResource(R.string.settings_check), Palette.muted) {
                         runtime.checkUpdates()
                         engine.checkUpdates()
+                        launcher.check(force = true)
                     }
             }
         }
@@ -304,8 +305,12 @@ private fun UpdatesBox(
         if (launcherShown) {
             // Play restarts the launcher, which would cut a running system or widget update off halfway.
             val launcherReady = launcher.available && !busy
-            val line = launcher.version?.let { stringResource(R.string.settings_launcher_update_github, BuildConfig.VERSION_NAME, it) } ?: stringResource(R.string.settings_launcher_update_available)
-            if (launcher.available) UpdateLines(listOf(line), launcherReady) { launcher.start(playScreen) }
+            val line =
+                when {
+                    launcher.updating -> stringResource(R.string.settings_updating)
+                    else -> launcher.version?.let { stringResource(R.string.settings_launcher_update_github, BuildConfig.VERSION_NAME, it) } ?: stringResource(R.string.settings_launcher_update_available)
+                }
+            if (launcher.available || launcher.updating) UpdateLines(listOf(line), launcherReady) { launcher.start(playScreen) }
             if (launcher.failed) BasicText(stringResource(R.string.settings_launcher_update_failed), style = Mono.copy(color = Palette.red, fontSize = TextSize.Small))
         }
     }

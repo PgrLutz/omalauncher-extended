@@ -551,6 +551,7 @@ class WidgetServices(
         mono: Boolean,
     ): Value {
         val dot = hit.hasDot
+        val pinned = runtime.usage.isPinned(hit.key)
         return Obj(
             mapOf(
                 "key" to Str(hit.key),
@@ -558,6 +559,7 @@ class WidgetServices(
                 "name" to Str(hit.label),
                 "label" to Str(if (dot) context.getString(R.string.home_app_has_notifications, hit.spoken) else hit.spoken),
                 "dot" to bool(dot),
+                "pinned" to bool(pinned),
                 "icon" to Str((if (mono) "mask:" else "color:") + hit.key),
                 "mask" to Str("mask:" + hit.key),
                 "profile" to (hit.profileKind?.let(::Str) ?: Null),
@@ -565,7 +567,7 @@ class WidgetServices(
                 "paused" to bool(hit.paused(runtime)),
                 "hasIcon" to bool(appIconOf(runtime, hit.key, mono) != null),
                 "initials" to Str(initials(hit.label)),
-                "actions" to Lst(hit.actionWords(voice = voice).map(::Str)),
+                "actions" to Lst(hit.actionWords(voice = voice, pinnedRecent = pinned).map(::Str)),
                 "score" to Num(Math.round(runtime.usage.score(hit.key) * 10.0) / 10.0),
                 "last" to (runtime.usage.last(hit.key)?.let { Num((it / 1000).toDouble()) } ?: Null),
             ),
@@ -994,7 +996,7 @@ class WidgetServices(
             if (word == "pin") menu.pin(s)
             return
         }
-        hitOf(key)?.act(word, handlers)
+        hitOf(key)?.let { hit -> hit.act(word, handlers, pinnedRecent = runtime.usage.isPinned(hit.key)) }
     }
 
     private fun linuxWord(state: LinuxState) =

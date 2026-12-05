@@ -6,14 +6,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.omalauncher.storage.LauncherData
 import kotlin.math.pow
 
 class AppUsage(
     context: Context,
 ) {
     private val prefs = context.getSharedPreferences("app_usage", Context.MODE_PRIVATE)
+    private val launcherPrefs = LauncherData.prefs(context)
 
     private val scores = mutableStateMapOf<String, Pair<Double, Long>>()
+
+    var pinned by mutableStateOf(loadPinned())
+        private set
 
     init {
         for ((key, value) in prefs.all) {
@@ -25,7 +30,41 @@ class AppUsage(
     var recent by mutableStateOf(order())
         private set
 
-    private fun order() = scores.entries.sortedByDescending { it.value.second }.map { it.key }
+    private fun loadPinned(): List<String> =
+        launcherPrefs.getString(PINNED_KEY, null)
+            ?.split('\n')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.distinct()
+            .orEmpty()
+
+    private fun savePinned(list: List<String>) {
+        pinned = list
+        launcherPrefs.edit().putString(PINNED_KEY, list.joinToString("\n")).apply()
+        settle()
+    }
+
+    fun reloadPinned() {
+        pinned = loadPinned()
+        settle()
+    }
+
+    fun isPinned(key: String): Boolean = key in pinned
+
+    fun pinRecent(key: String) {
+        if (key in pinned) return
+        savePinned(pinned + key)
+    }
+
+    fun unpinRecent(key: String) {
+        if (key !in pinned) return
+        savePinned(pinned - key)
+    }
+
+    private fun order(): List<String> {
+        val dynamic = scores.entries.sortedByDescending { it.value.second }.map { it.key }
+        return if (pinned.isEmpty()) dynamic else (pinned + dynamic).distinct()
+    }
 
     var settled by mutableIntStateOf(0)
         private set
@@ -54,5 +93,6 @@ class AppUsage(
 
     private companion object {
         const val HALF_LIFE = 14 * 24 * 60 * 60 * 1000.0
+        const val PINNED_KEY = "recent_pinned"
     }
 }

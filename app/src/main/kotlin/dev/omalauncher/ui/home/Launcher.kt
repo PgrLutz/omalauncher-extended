@@ -220,6 +220,8 @@ private fun DesktopScreen(
                         Handler(Looper.getMainLooper()).post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                     }
                 },
+                pinRecent = { runtime.usage.pinRecent(it.key) },
+                unpinRecent = { runtime.usage.unpinRecent(it.key) },
             )
         }
 

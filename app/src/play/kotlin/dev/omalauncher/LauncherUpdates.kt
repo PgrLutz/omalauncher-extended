@@ -31,6 +31,8 @@ class LauncherUpdates(
     var checking by mutableStateOf(false)
         private set
 
+    val updating = false
+
     var failed by mutableStateOf(false)
         private set
 

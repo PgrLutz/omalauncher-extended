@@ -32,6 +32,8 @@ class LauncherUpdates(
     var checking by mutableStateOf(false)
         private set
 
+    val updating = false
+
     val failed = false
 
     var version by mutableStateOf<String?>(null)

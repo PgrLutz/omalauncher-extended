@@ -50,7 +50,7 @@ android {
     }
 
     sourceSets {
-        getByName("ksu").kotlin.srcDirs("src/foss/kotlin")
+        getByName("ksu").kotlin.srcDirs("src/ksu/kotlin")
     }
 
     externalNativeBuild {
