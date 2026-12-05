@@ -43,6 +43,7 @@ enum class SettingsPage {
     Packages,
 
     Linux,
+    Snapshots,
     Licenses,
     Gestures,
 
@@ -161,7 +162,8 @@ private fun SettingsPage(
         SettingsPage.FaceStore -> StoreScreen(runtime.widgets, runtime.agents.installed, homePage, runtime.themes.picked, onDismiss = close, initialKind = OwlKind.Face, onOpenApp = runtime::openOwlApp)
         SettingsPage.AppStore -> StoreScreen(runtime.widgets, runtime.agents.installed, homePage, runtime.themes.picked, onDismiss = close, initialKind = OwlKind.App, onOpenApp = runtime::openOwlApp)
         SettingsPage.Packages -> PackagesScreen(runtime, onDismiss = close)
-        SettingsPage.Linux -> LinuxScreen(runtime, onDismiss = close)
+        SettingsPage.Linux -> LinuxScreen(runtime, onDismiss = close, onSnapshots = { stack.push(SettingsPage.Snapshots) })
+        SettingsPage.Snapshots -> SnapshotsScreen(runtime, onDismiss = close)
         SettingsPage.Licenses -> LicensesScreen(onDismiss = close)
         SettingsPage.Gestures -> GesturesScreen(runtime, onDismiss = close, onAgent = ::agent)
         SettingsPage.Permissions -> PermissionsScreen(runtime, onDismiss = close)

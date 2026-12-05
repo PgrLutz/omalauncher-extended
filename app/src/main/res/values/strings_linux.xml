@@ -186,6 +186,41 @@
     <string name="linux_stop_body">Closes Linux apps, terminals and coding agents, and ends whatever they were doing. Nothing is deleted. Widgets and apps that need Linux wait until you start it here again.</string>
     <string name="linux_stop_confirm">stop</string>
 
+    <string name="snapshots_title">snapshots</string>
+    <string name="snapshots_row_none">roll back Linux after a bad update</string>
+    <plurals name="snapshots_row">
+        <item quantity="one">%1$d snapshot · restore or delete</item>
+        <item quantity="other">%1$d snapshots · restore or delete</item>
+    </plurals>
+    <string name="snapshots_body">Root-native snapshots of your Arch Linux system. Taken automatically before pacman updates when enabled; restores stop Linux cleanly, swap atomically, and restart.</string>
+    <string name="snapshots_storage">%1$s free · %2$s in snapshots</string>
+    <string name="snapshots_take">snapshot now</string>
+    <string name="snapshots_low_space">low storage: automatic snapshots may be skipped</string>
+    <string name="snapshots_no_space">not enough free storage for a snapshot</string>
+    <string name="snapshots_job_taking">taking snapshot</string>
+    <string name="snapshots_job_restoring">restoring snapshot</string>
+    <string name="snapshots_take_failed">snapshot failed</string>
+    <string name="snapshots_restore_failed">restore failed; previous system kept</string>
+    <string name="snapshots_list">saved snapshots</string>
+    <string name="snapshots_none">no snapshots yet</string>
+    <string name="snapshots_reason_update">before update</string>
+    <string name="snapshots_reason_manual">manual</string>
+    <string name="snapshots_restore">restore</string>
+    <string name="snapshots_restore_ask">restore this snapshot? Linux will stop and restart.</string>
+    <string name="snapshots_restore_system">system only</string>
+    <string name="snapshots_restore_with_home">system + home</string>
+    <string name="snapshots_delete">delete</string>
+    <string name="snapshots_delete_confirm">delete snapshot</string>
+    <string name="snapshots_options">options</string>
+    <string name="snapshots_option_before_update">snapshot before updates</string>
+    <string name="snapshots_option_on">on</string>
+    <string name="snapshots_option_off">off</string>
+    <string name="snapshots_option_keep">keep automatic snapshots</string>
+    <string name="snapshots_option_keep_hint">older pre-update snapshots are pruned automatically</string>
+    <string name="snapshots_option_home">include /root and /home</string>
+    <string name="snapshots_option_home_in">included · optional full rollback</string>
+    <string name="snapshots_option_home_out">excluded · smaller, faster snapshots</string>
+
     <!-- The ongoing notification while Linux runs. -->
     <string name="linux_notification_channel">Linux session</string>
     <!-- Name of the notification channel for what agents and scripts in Linux post with `omalauncher notify`, shown in Android's notification settings. -->

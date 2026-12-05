@@ -275,6 +275,10 @@ class Style(
                 "none",
                 "What pinching outward with two fingers on home does: \"none\", \"search\", \"pages\", \"settings\", \"sleep\", \"screenshot\", \"power-menu\", \"quick-settings\", \"notifications\", or a panel file name.",
             )
+
+        val SNAPSHOT_BEFORE_UPDATE = Setting.Flag("snapshots.before-update", true, "Take a Linux snapshot automatically before running system updates.")
+        val SNAPSHOT_KEEP = Setting.Count("snapshots.keep", 3, 1..10, "How many automatic pre-update snapshots to keep; older ones are deleted automatically.")
+        val SNAPSHOT_HOME = Setting.Flag("snapshots.include-home", false, "Include /root and /home inside snapshots so a restore can optionally roll back user files too.")
     }
 
     @Immutable
@@ -311,7 +315,7 @@ object StyleFile {
         with(Style) {
             listOf(THEME, BACKGROUND, FONT, APP_TILES, RECENT_APPS, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
                 listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, DRAWER_ICONS, ICON_PACK, ICON_SHAPE, ICON_SIZE, ICON_BACKDROP, ICON_GRAYSCALE, ICON_TINT, ICON_HOME_LABELS, ICON_DRAWER_LABELS, BAR_SEARCH_ACTIONS, DRAWER_KEYBOARD, CORNER_SCALE) +
-                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT)
+                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT, SNAPSHOT_BEFORE_UPDATE, SNAPSHOT_KEEP, SNAPSHOT_HOME)
         }
 
     private val byKey = ALL.associateBy { it.key }

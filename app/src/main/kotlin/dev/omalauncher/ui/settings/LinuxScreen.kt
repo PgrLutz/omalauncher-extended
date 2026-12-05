@@ -62,6 +62,7 @@ import dev.omalauncher.ui.takesPassedKeys
 fun LinuxScreen(
     runtime: Runtime,
     onDismiss: () -> Unit,
+    onSnapshots: () -> Unit = {},
 ) {
     val state by runtime.bootstrap.state.collectAsState()
     OverlayPanel(stringResource(R.string.linux_title), onDismiss, contentWidth = ReadingWidth) {
@@ -70,7 +71,7 @@ fun LinuxScreen(
                 LinuxState.Checking -> BasicText(stringResource(R.string.settings_checking), style = Mono.copy(color = Palette.muted))
                 LinuxState.NotInstalled -> InstallOffer(runtime)
                 is LinuxState.Installing, is LinuxState.Failed -> LinuxProgress(s, runtime.bootstrap.chosenAgents, runtime::retryLinux, runtime::cancelLinux.takeIf { runtime.bootstrap.cancellable })
-                LinuxState.Installed -> Installed(runtime)
+                LinuxState.Installed -> Installed(runtime, onSnapshots)
                 LinuxState.Removing -> BasicText(stringResource(R.string.linux_removing), style = Mono.copy(color = Palette.accent))
             }
         }
@@ -114,7 +115,10 @@ private fun InstallOffer(runtime: Runtime) {
 }
 
 @Composable
-private fun Installed(runtime: Runtime) {
+private fun Installed(
+    runtime: Runtime,
+    onSnapshots: () -> Unit,
+) {
     var size by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(Unit) { size = withContext(Dispatchers.IO) { diskUsage(runtime.proot.rootfs) } }
     var confirm by remember { mutableStateOf(false) }
@@ -132,6 +136,8 @@ private fun Installed(runtime: Runtime) {
     }
     Spacer(Modifier.height(8.dp))
     RunningRow(runtime)
+    Spacer(Modifier.height(8.dp))
+    SnapshotsRow(runtime, onSnapshots)
     if (runtime.gpu.supported && !runtime.linuxStopped) {
         Spacer(Modifier.height(8.dp))
         GpuRow(runtime)

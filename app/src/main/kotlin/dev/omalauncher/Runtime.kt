@@ -146,7 +146,8 @@ class Runtime(
     init {
         agents.release = { agent -> voiceSession.isInitialized() && voice.release(agent.bin) }
     }
-    val updates = SystemUpdates(proot, pacman, agents)
+    val snapshots = dev.omalauncher.linux.Snapshots(context, proot, style)
+    val updates = SystemUpdates(proot, pacman, agents, snapshots::beforeUpdate)
 
     val launcherUpdates = LauncherUpdates(context)
 
@@ -406,6 +407,39 @@ class Runtime(
             }
     }
 
+    fun restoreSnapshot(
+        id: String,
+        includeHome: Boolean,
+    ) {
+        if (!bootstrap.isInstalled || snapshots.busy || linuxRestarting) return
+        val wasRunning = !linuxStopped
+        linuxRestarting = true
+        val before = linuxJob
+        linuxJob =
+            scope.launch {
+                try {
+                    before?.join()
+                    pacman.lock.withLock {
+                        if (linux) shutdownLinuxServices()
+                        val ok = snapshots.restoreNow(id, includeHome)
+                        if (ok) {
+                            withContext(Dispatchers.IO) {
+                                updates.forget()
+                                agents.load()
+                            }
+                        }
+                    }
+                    if (wasRunning) {
+                        withContext(Dispatchers.IO) { proot.ensureChrootScript() }
+                        proot.stopped = false
+                        withService { bootstrap.run() }
+                    }
+                } finally {
+                    linuxRestarting = false
+                }
+            }
+    }
+
     fun removeLinux() {
         if (!bootstrap.isInstalled || linuxJob?.isActive == true) return
         linuxJob =
@@ -421,6 +455,7 @@ class Runtime(
                 bootstrap.remove()
                 withContext(Dispatchers.IO) {
                     updates.forget()
+                    snapshots.forget()
                     agents.load()
                 }
                 gpu.turnOff()
