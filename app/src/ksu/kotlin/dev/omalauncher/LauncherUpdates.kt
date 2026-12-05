@@ -141,7 +141,7 @@ class LauncherUpdates(
         val pkg = shellQuote(context.packageName)
         val script =
             "cp $src $dst && chmod 644 $dst && " +
-                "nohup /system/bin/sh -c 'sleep 1; pm install -r -g $dst && am start -n $pkg/.MainActivity; rm -f $dst' >/dev/null 2>&1 &"
+                "nohup /system/bin/sh -c 'sleep 1; pm install -r $dst && am start -n $pkg/.MainActivity; rm -f $dst' </dev/null >/dev/null 2>&1 &"
         return KernelSu.exec(script, timeoutSeconds = 15).ok
     }
 
