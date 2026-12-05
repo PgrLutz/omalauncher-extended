@@ -106,11 +106,17 @@ class WidgetEngine(
     private val instances = mutableStateMapOf<String, WidgetInstance>()
     val layout = WidgetLayout(context)
     val shortcuts = Shortcuts(context, layout)
+    val androidWidgets = AndroidWidgets(context, layout)
 
     val home =
         HomeStore(context, this, runtime).also { home ->
             layout.onSave = home::changed
             shortcuts.onSave = home::changed
+            androidWidgets.onSave = home::changed
+            androidWidgets.onDelete = { id ->
+                runtime.appWidgets.delete(id)
+                runtime.appWidgets.updateListening(hasWidgets = androidWidgets.items.isNotEmpty())
+            }
         }
     private val scope =
         CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> Log.e("widgets", "a widget's job failed", e) })
@@ -363,6 +369,7 @@ class WidgetEngine(
             when (item) {
                 is WidgetItem -> removeWidget(item.spec)
                 is Shortcut, is Folder -> shortcuts.remove(item.key)
+                is AndroidWidget -> androidWidgets.remove(item.key)
             }
             layout.remove(item.key)
         }
@@ -377,6 +384,7 @@ class WidgetEngine(
         when (item) {
             is WidgetItem -> if (screen == layout.screen) placeOnPage(item.key, page) else layout.setPage(item.key, page, screen)
             is Shortcut, is Folder -> shortcuts.move(item.key, page, screen)
+            is AndroidWidget -> androidWidgets.move(item.key, page, screen)
         }
     }
 
@@ -485,15 +493,15 @@ class WidgetEngine(
     fun itemsByPageOn(screen: Screen): Map<Int, List<HomeItem>> {
         if (screen == layout.screen) return itemsByPage
         val widgets = specs.filter(::onHome).map { spec -> WidgetItem(spec.onPage(layout.pageOn(spec.file.name, spec.program?.page ?: if (spec.isFace) FACE_PAGE else 1, screen))) }
-        return (widgets + shortcuts.onGrid(screen)).groupBy { it.page }
+        return (widgets + shortcuts.onGrid(screen) + androidWidgets.onGrid(screen)).groupBy { it.page }
     }
 
     private val itemsByPage by derivedStateOf {
-        (specs.filter(::onHome).map(::WidgetItem) + shortcuts.onGrid()).groupBy { it.page }
+        (specs.filter(::onHome).map(::WidgetItem) + shortcuts.onGrid() + androidWidgets.onGrid()).groupBy { it.page }
     }
 
     private val pageList by derivedStateOf {
-        (specs.filter(::onHome).map { it.page } + shortcuts.onGrid().map { it.page }).distinct().sorted().ifEmpty { listOf(1) }
+        (specs.filter(::onHome).map { it.page } + shortcuts.onGrid().map { it.page } + androidWidgets.onGrid().map { it.page }).distinct().sorted().ifEmpty { listOf(1) }
     }
 
     val pages: List<Int> get() = pageList

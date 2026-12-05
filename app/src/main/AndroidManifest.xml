@@ -181,6 +181,14 @@
         </activity>
 
         <activity
+            android:name=".AddWidgetActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Omalauncher.Dialog" />
+
+        <activity
             android:name=".LinuxWindowActivity"
             android:label="@string/activity_linux"
             android:theme="@style/Theme.Omalauncher.Window"

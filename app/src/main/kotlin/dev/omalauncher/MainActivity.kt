@@ -196,6 +196,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         runtime.widgets.homeStarted()
+        runtime.appWidgets.updateListening(active = true, hasWidgets = runtime.widgets.androidWidgets.items.isNotEmpty())
         runtime.screenStarted()
         BrowserPages.started(true)
     }
@@ -214,6 +215,7 @@ class MainActivity : ComponentActivity() {
         state.closeNow()
         runtime.usage.settle()
         runtime.widgets.homeStopped()
+        runtime.appWidgets.updateListening(active = false, hasWidgets = false)
         runtime.screenStopped()
         BrowserPages.started(false)
     }

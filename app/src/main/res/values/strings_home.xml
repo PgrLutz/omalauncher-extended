@@ -12,6 +12,13 @@
     <string name="home_create_with">create with %1$s</string>
     <string name="home_create_with_an_agent">create with an agent</string>
     <string name="home_browse_store">browse store</string>
+    <string name="home_android_widgets">android widgets</string>
+    <string name="home_android_widget_restore">tap to restore widget</string>
+    <string name="home_android_widget_gone">widget unavailable</string>
+    <string name="home_widget_settings">configure</string>
+    <string name="widget_picker_search">search android widgets…</string>
+    <string name="widget_picker_none">no android widgets available</string>
+    <string name="widget_picker_no_match">no matching widgets</string>
     <!-- After "create with …" in home's long-press menu: what the agent builds. -->
     <string name="home_create_widget">widget</string>
     <string name="home_create_app">app</string>

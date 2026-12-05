@@ -154,7 +154,7 @@ fun SettingsScreen(
                 },
                 SettingsRow(R.string.settings_packages, if (installed) stringResource(R.string.settings_packages_subtitle) else needsLinux, if (installed) onPackages else onLinux),
                 SettingsRow(R.string.link_computers_title, linkedComputersStatus(runtime), onComputers),
-                backupRow(),
+                backupRow(runtime),
                 if (notHome) {
                     SettingsRow(R.string.settings_home_app, stringResource(R.string.settings_home_app_subtitle)) {
                         askHome.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))
@@ -204,7 +204,7 @@ private fun languageRow(): SettingsRow {
 }
 
 @Composable
-private fun backupRow(): SettingsRow {
+private fun backupRow(runtime: Runtime): SettingsRow {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var importing by remember { mutableStateOf<Uri?>(null) }
@@ -227,7 +227,11 @@ private fun backupRow(): SettingsRow {
         ) {
             importing = null
             scope.launch {
-                val error = withContext(Dispatchers.IO) { runCatching { Backup.import(context, uri) }.exceptionOrNull() }
+                val error =
+                    withContext(Dispatchers.IO) {
+                        runCatching { Backup.import(context, uri) { id, provider -> runtime.appWidgets.info(id)?.provider?.flattenToString() == provider } }
+                            .exceptionOrNull()
+                    }
                 toast(
                     when {
                         error is Backup.NotABackup && error.newer -> context.getString(R.string.backup_newer)

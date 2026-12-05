@@ -24,6 +24,7 @@ import dev.omalauncher.ui.LocalPanelBack
 import dev.omalauncher.ui.Palette
 import dev.omalauncher.ui.home.GesturesScreen
 import dev.omalauncher.ui.home.PagesScreen
+import dev.omalauncher.ui.home.WidgetPickerScreen
 import dev.omalauncher.ui.store.ShareWidgetScreen
 import dev.omalauncher.ui.store.StoreScreen
 
@@ -40,6 +41,7 @@ enum class SettingsPage {
     FaceStore,
 
     AppStore,
+    AndroidWidgets,
     Packages,
 
     Linux,
@@ -161,6 +163,7 @@ private fun SettingsPage(
         SettingsPage.Store -> StoreScreen(runtime.widgets, runtime.agents.installed, homePage, runtime.themes.picked, onDismiss = close, onOpenApp = runtime::openOwlApp)
         SettingsPage.FaceStore -> StoreScreen(runtime.widgets, runtime.agents.installed, homePage, runtime.themes.picked, onDismiss = close, initialKind = OwlKind.Face, onOpenApp = runtime::openOwlApp)
         SettingsPage.AppStore -> StoreScreen(runtime.widgets, runtime.agents.installed, homePage, runtime.themes.picked, onDismiss = close, initialKind = OwlKind.App, onOpenApp = runtime::openOwlApp)
+        SettingsPage.AndroidWidgets -> WidgetPickerScreen(runtime, homePage, onDismiss = close)
         SettingsPage.Packages -> PackagesScreen(runtime, onDismiss = close)
         SettingsPage.Linux -> LinuxScreen(runtime, onDismiss = close, onSnapshots = { stack.push(SettingsPage.Snapshots) })
         SettingsPage.Snapshots -> SnapshotsScreen(runtime, onDismiss = close)
