@@ -16,6 +16,7 @@ import dev.omalauncher.Runtime
 import dev.omalauncher.linux.AGENTS
 import dev.omalauncher.linux.Agent
 import dev.omalauncher.linux.JobState
+import dev.omalauncher.theme.Style
 import kotlinx.coroutines.launch
 import dev.omalauncher.ui.ActionsRow
 import dev.omalauncher.ui.BracketAction
@@ -44,6 +45,27 @@ fun AgentsScreen(
             style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small),
         )
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "agent-status-toggle") {
+                val on = runtime.style.style[Style.AGENT_STATUS]
+                Column(Modifier.card(10.dp)) {
+                    ActionsRow(
+                        actions = {
+                            BracketAction(
+                                stringResource(if (on) R.string.style_off else R.string.style_on),
+                                if (on) Palette.muted else Palette.accent,
+                            ) { runtime.style.update { it.with(Style.AGENT_STATUS, !on) } }
+                        },
+                    ) {
+                        Column {
+                            BasicText(stringResource(R.string.agent_status_setting_title), style = Mono.copy(fontSize = TextSize.Item))
+                            BasicText(
+                                stringResource(if (on) R.string.agent_status_setting_on else R.string.agent_status_setting_off),
+                                style = Mono.copy(color = if (on) Palette.green else Palette.muted, fontSize = TextSize.Small),
+                            )
+                        }
+                    }
+                }
+            }
             items(AGENTS, key = { it.bin }) { agent ->
                 AgentRow(
                     agent = agent,

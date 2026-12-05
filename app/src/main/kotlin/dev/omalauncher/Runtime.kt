@@ -161,6 +161,10 @@ class Runtime(
 
     private val launcherFiles = Provisioner(proot.filesDir, LauncherData.LAUNCHER_MANIFEST, listOf(widgets::managed, style::managed))
 
+    val agentStatus: AgentStatus by lazy {
+        AgentStatus(context, proot, style, scope) { bin -> focusAgentWindow(bin) }
+    }
+
     private val provisioner: Provisioner =
         Provisioner(
             proot.filesDir,
@@ -173,6 +177,7 @@ class Runtime(
                 { phoneBridge.managed() },
                 { computerLink.managed() },
                 { deviceSync.managed() },
+                { agentStatus.managed() },
                 proot::managed,
                 pacman::managed,
                 agents::managed,
@@ -236,6 +241,9 @@ class Runtime(
         }
         scope.launch {
             snapshotFlow { style.style[Style.FONT] }.drop(1).collect { launcherFont.apply() }
+        }
+        scope.launch {
+            snapshotFlow { style.style[Style.AGENT_STATUS] }.drop(1).collect { agentStatus.styleChanged() }
         }
         androidApps.iconsFirst = {
             usage.recent.take(20).filter { it.startsWith("a:") }.mapTo(HashSet()) { it.substringAfter(':') } + widgets.shortcuts.items.mapNotNull(::androidKeyOf)
@@ -353,6 +361,7 @@ class Runtime(
         linux = false
         terminalWindows.closeAll()
         widgets.linuxChanged(false)
+        agentStatus.linuxChanged(false)
         audio.stop()
         sessionBus.stop()
         computerLink.linuxChanged(false)
@@ -448,6 +457,7 @@ class Runtime(
                 linux = false
                 launcherFont.forget()
                 widgets.linuxChanged(false)
+                agentStatus.linuxChanged(false)
                 audio.stop()
                 sessionBus.stop()
                 computerLink.linuxChanged(false)
@@ -515,6 +525,7 @@ class Runtime(
             agents.load()
         }
         widgets.linuxChanged(true)
+        agentStatus.linuxChanged(true)
         computerLink.linuxChanged(true)
         deviceSync.linuxChanged(true)
         refreshApps()
@@ -716,6 +727,15 @@ class Runtime(
         wm.windowByHandle(handle)?.let(::bringToFront)
             ?: terminalWindows[handle]?.let { bringTaskToFront(it.id) }
             ?: false
+
+    private fun focusAgentWindow(bin: String): Boolean {
+        terminalWindows.windows.lastOrNull { it.agent?.bin == bin }?.let { if (bringTaskToFront(it.id)) return true }
+        val agent = AGENTS.firstOrNull { it.bin == bin }
+        wm.appWindows.lastOrNull { w ->
+            w.appId.contains(bin, ignoreCase = true) || (agent != null && w.title.contains(agent.name, ignoreCase = true))
+        }?.let { if (bringToFront(it)) return true }
+        return false
+    }
 
     fun appOfWindow(window: XdgToplevel): LinuxApp? {
         val label = displayName(window.appId, window.title)

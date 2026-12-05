@@ -235,4 +235,18 @@
     <string name="agents_remove">remove</string>
     <string name="agents_still_running">%1$s is still running: close it, then remove it again</string>
     <string name="agents_install">install</string>
+    <string name="agent_status_setting_title">session notifications</string>
+    <string name="agent_status_setting_on">on · live status and Allow/Deny actions for Claude Code and Codex</string>
+    <string name="agent_status_setting_off">off · hooks removed, zero background listeners</string>
+    <string name="agent_status_channel">Coding agents</string>
+    <string name="agent_status_channel_description">Live status and Allow/Deny permission prompts from coding agents</string>
+    <string name="agent_status_title">%1$s · %2$s</string>
+    <string name="agent_status_running">working</string>
+    <string name="agent_status_input">waiting for input</string>
+    <string name="agent_status_permission">permission needed</string>
+    <string name="agent_status_permission_terminal">permission needed in terminal</string>
+    <string name="agent_status_done">finished</string>
+    <string name="agent_status_line">%1$s · %2$s</string>
+    <string name="agent_status_allow">Allow</string>
+    <string name="agent_status_deny">Deny</string>
 </resources>
