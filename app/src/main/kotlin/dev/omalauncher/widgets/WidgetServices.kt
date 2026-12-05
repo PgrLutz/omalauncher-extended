@@ -599,7 +599,7 @@ class WidgetServices(
         val mono = LauncherStyle.monochromeDrawerIcons
         val list = hits.take(Builtins.MAX_LIST).map { appValue(it, voice, mono) }
         val work = if (apps.workProfiles.isEmpty()) Null else Obj(mapOf("paused" to bool(apps.workProfiles.any { apps.paused(it) })))
-        return Obj(mapOf("apps" to Lst(list), "linux" to Str(linuxWord(runtime.bootstrap.state.value)), "monochrome" to bool(mono), "work" to work, "updates" to Num((runtime.updates.pending?.count ?: 0).toDouble())))
+        return Obj(mapOf("apps" to Lst(list), "linux" to Str(linuxWord(runtime.bootstrap.state.value)), "monochrome" to bool(mono), "labels" to bool(LauncherStyle.iconDrawerLabels), "work" to work, "updates" to Num((runtime.updates.pending?.count ?: 0).toDouble())))
     }
 
     /** Android sends no broadcast when the battery's current changes, and phones disagree on its units and sign. */

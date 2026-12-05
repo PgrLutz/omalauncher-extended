@@ -36,6 +36,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.PathParser
+import dev.omalauncher.ui.IconLook
+import dev.omalauncher.ui.drawAppDrawable
+import dev.omalauncher.ui.finishIcon
 import dev.omalauncher.ui.iconMask
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -218,18 +221,24 @@ class AndroidAppCatalog(
     var listed by mutableStateOf(false)
         private set
 
-    var iconPack: String? = null
+    var iconLook: IconLook = IconLook()
         set(value) {
             if (field == value) return
             field = value
             if (started) reload()
         }
 
+    var iconPack: String?
+        get() = iconLook.pack
+        set(value) {
+            iconLook = iconLook.copy(pack = value)
+        }
+
     private var pack: IconPack? = null
     private var packRead: String? = null
     private var started = false
 
-    private val drawnWith = HashMap<String, String?>()
+    private val drawnWith = HashMap<String, IconLook>()
 
     private val englishNames = ConcurrentHashMap<String, String>()
 
@@ -495,7 +504,8 @@ class AndroidAppCatalog(
                     icons.keys.removeAll { it.startsWith("$evict/") }
                     masks.keys.removeAll { it.startsWith("$evict/") }
                 }
-                val wanted = iconPack
+                val look = iconLook
+                val wanted = look.pack
                 if (wanted != packRead || (wanted != null && evict == wanted)) {
                     pack = wanted?.let { withContext(Dispatchers.IO) { IconPack.load(context, it) } }
                     packRead = wanted
@@ -566,13 +576,13 @@ class AndroidAppCatalog(
                 drawnWith.keys.retainAll(present)
                 val first = iconsFirst()
                 for ((info, app) in infos.sortedBy { it.second.key !in first }) {
-                    if (app.key !in icons || drawnWith[app.key] != wanted || app.key !in drawnWith) {
-                        loadIcon(app.key, app.profile, app.clone, drawn = { drawnWith[app.key] = wanted }) { iconPack?.drawable(app.component, dpi) ?: info.getIcon(0) }
+                    if (app.key !in icons || drawnWith[app.key] != look || app.key !in drawnWith) {
+                        loadIcon(app.key, app.profile, app.clone, look, drawn = { drawnWith[app.key] = look }) { iconPack?.drawable(app.component, dpi) ?: info.getIcon(0) }
                     }
                 }
                 // Apps change a shortcut's icon without an update.
                 for ((info, shortcut) in made) {
-                    if (info != null) loadIcon(shortcut.key, shortcut.profile, shortcut.clone) { launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi) }
+                    if (info != null) loadIcon(shortcut.key, shortcut.profile, shortcut.clone, look) { launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi) }
                 }
                 naming?.cancel()
                 val unread = if (translated()) infos.filter { !englishNames.containsKey(englishKey(it.first)) } else emptyList()
@@ -615,7 +625,7 @@ class AndroidAppCatalog(
             val gone = icons.keys.filterTo(HashSet()) { it.startsWith("$packageName/#") && it !in present }
             icons.keys.removeAll(gone)
             masks.keys.removeAll(gone)
-            for ((info, shortcut) in made) loadIcon(shortcut.key, shortcut.profile, shortcut.clone) { launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi) }
+            for ((info, shortcut) in made) loadIcon(shortcut.key, shortcut.profile, shortcut.clone, iconLook) { launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi) }
         }
     }
 
@@ -637,10 +647,11 @@ class AndroidAppCatalog(
         key: String,
         profile: Long?,
         clone: Boolean,
+        look: IconLook,
         drawn: () -> Unit = {},
         drawable: () -> Drawable?,
     ) = launch {
-        val rendered = withContext(iconDispatcher) { runCatching { drawable()?.let { render(it, profile, clone) } }.getOrNull() }
+        val rendered = withContext(iconDispatcher) { runCatching { drawable()?.let { render(it, profile, clone, look) } }.getOrNull() }
         if (rendered != null) {
             icons[key] = rendered.first
             masks[key] = rendered.second
@@ -652,10 +663,9 @@ class AndroidAppCatalog(
         d: Drawable,
         profile: Long?,
         clone: Boolean,
+        look: IconLook,
     ): Pair<ImageBitmap, ImageBitmap> {
-        val bmp = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
-        d.setBounds(0, 0, iconPx, iconPx)
-        d.draw(Canvas(bmp))
+        val bmp = finishIcon(drawAppDrawable(d, iconPx, look.backdrop), look)
         var mask = iconMask(d, iconPx)
         if (profile != null) mask = addBadge(bmp, mask, if (clone) cloneMark else briefcase)
         return bmp.asImageBitmap() to mask.asImageBitmap()

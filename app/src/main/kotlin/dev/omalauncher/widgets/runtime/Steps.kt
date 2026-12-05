@@ -50,8 +50,8 @@ private const val DAYS_SHOWN = 7
 class Steps(
     private val context: Context,
 ) {
-    private val sensors = context.getSystemService(SensorManager::class.java)
-    private val counter: Sensor? = sensors?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+    private val sensors by lazy { context.getSystemService(SensorManager::class.java) }
+    private val counter: Sensor? by lazy { sensors?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) }
     private val file = File(context.filesDir, "steps.json")
 
     @OptIn(ExperimentalCoroutinesApi::class)

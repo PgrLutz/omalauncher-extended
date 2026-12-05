@@ -335,6 +335,7 @@ fun HomeScreen(
             .fillMaxSize()
             .homeSwipe(runtime, state, enabled = !terminals.typing && state.editing == null && arrange.folder == null && !terminals.locked)
             .homeDoubleTap(runtime, state, enabled = !terminals.typing && state.editing == null && arrange.folder == null && !terminals.locked)
+            .homeMultiTouch(runtime, state, enabled = !terminals.typing && state.editing == null && arrange.folder == null && !terminals.locked)
             .graphicsLayer {
                 val keys = if (extraKeys) terminals.extraKeysHeight.takeIf { it > 0f } ?: ExtraKeysHeight.toPx() else 0f
                 translationY =

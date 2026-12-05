@@ -238,9 +238,9 @@ class Runtime(
         androidApps.iconsFirst = {
             usage.recent.take(20).filter { it.startsWith("a:") }.mapTo(HashSet()) { it.substringAfter(':') } + widgets.shortcuts.items.mapNotNull(::androidKeyOf)
         }
-        androidApps.iconPack = style.style[Style.ICON_PACK]
+        androidApps.iconLook = dev.omalauncher.ui.IconLook.of(style.style, dev.omalauncher.ui.Palette.current)
         scope.launch {
-            snapshotFlow { style.style[Style.ICON_PACK] }.drop(1).collect { androidApps.iconPack = it }
+            snapshotFlow { dev.omalauncher.ui.IconLook.of(style.style, dev.omalauncher.ui.Palette.current) }.drop(1).collect { androidApps.iconLook = it }
         }
         androidApps.start()
         keyboard.onShortcut = { code ->

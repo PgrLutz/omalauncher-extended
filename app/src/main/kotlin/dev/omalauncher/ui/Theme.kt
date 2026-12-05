@@ -123,6 +123,12 @@ object LauncherStyle {
                 else -> monochromeIcons
             }
 
+    val iconSize get() = style[Style.ICON_SIZE].toFloat()
+
+    val iconHomeLabels get() = style[Style.ICON_HOME_LABELS]
+
+    val iconDrawerLabels get() = style[Style.ICON_DRAWER_LABELS]
+
     val barSearchActions get() = style[Style.BAR_SEARCH_ACTIONS]
 
     val drawerKeyboard get() = style[Style.DRAWER_KEYBOARD]

@@ -72,7 +72,8 @@ sealed class Setting<T>(
         key: String,
         doc: String,
         val noneAllowed: Boolean = false,
-    ) : Setting<String>(key, ColorSpec.THEME, doc) {
+        default: String = ColorSpec.THEME,
+    ) : Setting<String>(key, default, doc) {
         override fun decode(value: Any): String {
             val v = (value as? String)?.trim()?.lowercase()
             require(v != null && ColorSpec.isValid(v, noneAllowed)) {
@@ -195,6 +196,13 @@ class Style(
         val MONOCHROME_ICONS = Setting.Flag("icons.monochrome", false, "App icons as silhouettes in the accent color, as on Omarchy, rather than in their own colors.")
         val DRAWER_ICONS = Setting.Text("icons.drawer", "follow", "App drawer icons: \"follow\" matches icons.monochrome, \"monochrome\" silhouettes in the accent color, or \"colored\" apps' own colors.")
         val ICON_PACK = Setting.Name("icons.pack", "An installed icon pack's package name (Arcticons: \"com.donnnno.arcticons\") whose icons Android apps take; apps it doesn't cover keep their own. Unset: apps' own icons. Works with icons.monochrome.")
+        val ICON_SHAPE = Setting.Text("icons.shape", "system", "Shape of colored app icons: \"system\", \"circle\", \"squircle\", or \"square\".")
+        val ICON_SIZE = Setting.Number("icons.size", 1.0, 0.7..1.3, "Scale of app icons on home: 0.7 smaller, 1.0 default, 1.3 larger.")
+        val ICON_BACKDROP = Setting.Flag("icons.backdrop", true, "Keep adaptive icons' background plate; false shows only the foreground glyph.")
+        val ICON_GRAYSCALE = Setting.Flag("icons.grayscale", false, "Draw colored app icons in grayscale.")
+        val ICON_TINT = Setting.Color("icons.tint", "Tint colored app icons with a theme color or #rrggbb; \"none\" leaves original colors.", noneAllowed = true, default = ColorSpec.NONE)
+        val ICON_HOME_LABELS = Setting.Text("icons.home-labels", "auto", "App names under icons on home: \"auto\", \"show\", or \"hide\".")
+        val ICON_DRAWER_LABELS = Setting.Flag("icons.drawer-labels", true, "Show app names under icons in the app drawer.")
 
         val BAR_SEARCH_ACTIONS = Setting.Flag("bar.search-actions", true, "Show quick Pixel Search and Google Lens buttons in the bottom prompt bar when the input is empty.")
         val DRAWER_KEYBOARD = Setting.Flag("drawer.keyboard", true, "Open the soft keyboard automatically when swiping up to the app drawer; false waits until you tap the bar.")
@@ -241,7 +249,31 @@ class Style(
             Setting.Text(
                 "gestures.double-tap",
                 "none",
-                "What double-tapping empty space on home does: \"none\" nothing, \"sleep\" screen off via KernelSU (keeps fingerprint unlock), \"quick-settings\", \"notifications\", \"search\", \"screenshot\", or \"power-menu\".",
+                "What double-tapping empty space on home does: \"none\" nothing, \"sleep\" screen off via KernelSU (keeps fingerprint unlock), \"quick-settings\", \"notifications\", \"search\", \"screenshot\", \"power-menu\", \"pages\", or \"settings\".",
+            )
+        val TWO_FINGER_UP =
+            Setting.Text(
+                "gestures.two-finger-up",
+                "none",
+                "What swiping up with two fingers on home does: \"none\", \"search\", \"quick-settings\", \"notifications\", \"sleep\", \"screenshot\", \"power-menu\", \"pages\", \"settings\", or a panel file name.",
+            )
+        val TWO_FINGER_DOWN =
+            Setting.Text(
+                "gestures.two-finger-down",
+                "none",
+                "What swiping down with two fingers on home does: \"none\", \"quick-settings\", \"notifications\", \"search\", \"sleep\", \"screenshot\", \"power-menu\", \"pages\", \"settings\", or a panel file name.",
+            )
+        val PINCH_IN =
+            Setting.Text(
+                "gestures.pinch-in",
+                "none",
+                "What pinching inward with two fingers on home does: \"none\", \"pages\", \"settings\", \"search\", \"sleep\", \"screenshot\", \"power-menu\", \"quick-settings\", \"notifications\", or a panel file name.",
+            )
+        val PINCH_OUT =
+            Setting.Text(
+                "gestures.pinch-out",
+                "none",
+                "What pinching outward with two fingers on home does: \"none\", \"search\", \"pages\", \"settings\", \"sleep\", \"screenshot\", \"power-menu\", \"quick-settings\", \"notifications\", or a panel file name.",
             )
     }
 
@@ -278,8 +310,8 @@ object StyleFile {
     val ALL: List<Setting<*>> =
         with(Style) {
             listOf(THEME, BACKGROUND, FONT, APP_TILES, RECENT_APPS, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
-                listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, DRAWER_ICONS, ICON_PACK, BAR_SEARCH_ACTIONS, DRAWER_KEYBOARD, CORNER_SCALE) +
-                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP)
+                listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, DRAWER_ICONS, ICON_PACK, ICON_SHAPE, ICON_SIZE, ICON_BACKDROP, ICON_GRAYSCALE, ICON_TINT, ICON_HOME_LABELS, ICON_DRAWER_LABELS, BAR_SEARCH_ACTIONS, DRAWER_KEYBOARD, CORNER_SCALE) +
+                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT)
         }
 
     private val byKey = ALL.associateBy { it.key }

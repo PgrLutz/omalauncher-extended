@@ -110,12 +110,21 @@ internal fun Modifier.notificationDot(show: Boolean): Modifier {
     }
 }
 
-internal fun BoxWithConstraintsScope.showsLabel() = maxHeight > 64.dp
+internal fun BoxWithConstraintsScope.showsLabel(): Boolean =
+    when (LauncherStyle.iconHomeLabels) {
+        "show" -> true
+        "hide" -> false
+        else -> maxHeight > 64.dp
+    }
 
 internal fun BoxWithConstraintsScope.tileIconSize(
     label: Boolean,
     full: Boolean = LauncherStyle.bareAppIcons,
-) = min(maxWidth, maxHeight - if (label) 18.dp else 0.dp) * if (full) 0.95f else 0.85f
+): Dp {
+    val cap = min(maxWidth, maxHeight - if (label) 18.dp else 0.dp)
+    val base = cap * if (full) 0.95f else 0.85f
+    return (base * LauncherStyle.iconSize).coerceIn(16.dp, cap)
+}
 
 internal const val PausedAlpha = 0.4f
 

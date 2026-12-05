@@ -85,6 +85,7 @@ import dev.omalauncher.linux.LinuxState
 import dev.omalauncher.linux.TerminalFont
 import dev.omalauncher.linux.TerminalText
 import dev.omalauncher.terminal.TerminalLibrary
+import dev.omalauncher.theme.ColorSpec
 import dev.omalauncher.theme.OmarchyTheme
 import dev.omalauncher.theme.Setting
 import dev.omalauncher.theme.Style
@@ -167,6 +168,13 @@ fun StyleScreen(
             Flag(R.string.style_icons, R.string.style_monochrome, R.string.style_colored, style, Style.MONOCHROME_ICONS)
             DrawerIconsOption(style)
             IconPackOption(style)
+            IconShapeOption(style)
+            NumberOption(R.string.style_icon_size, listOf(R.string.style_size_small to 0.8, R.string.style_size_normal to 1.0, R.string.style_size_large to 1.2), Style.ICON_SIZE, style)
+            Flag(R.string.style_icon_backdrop, R.string.style_on, R.string.style_off, style, Style.ICON_BACKDROP)
+            Flag(R.string.style_icon_grayscale, R.string.style_on, R.string.style_off, style, Style.ICON_GRAYSCALE)
+            IconTintOption(style)
+            HomeLabelsOption(style)
+            Flag(R.string.style_drawer_labels, R.string.style_shown, R.string.style_hidden, style, Style.ICON_DRAWER_LABELS)
             Flag(R.string.style_home_apps, R.string.style_boxed, R.string.style_icon_only, style, Style.APP_TILES)
             Flag(R.string.style_recent_apps, R.string.style_shown, R.string.style_hidden, style, Style.RECENT_APPS)
             if (style.style[Style.RECENT_APPS]) BarFileOption(runtime, onAgent, STRIP_TEXTS)
@@ -721,6 +729,89 @@ private fun IconPackOption(style: StyleStore) {
         value = { BasicText(label(selected), Modifier.weight(1f, fill = false), style = Mono.copy(color = Palette.foreground), maxLines = 1, overflow = TextOverflow.Ellipsis) },
     ) { close ->
         ChoicePopup(options, selected, BelowAnchorStart, onDismiss = close, onPick = { pkg -> style.update { it.with(Style.ICON_PACK, pkg) } }, label = label)
+    }
+}
+
+@Composable
+private fun IconShapeOption(style: StyleStore) {
+    val options =
+        listOf(
+            "system" to stringResource(R.string.style_shape_system),
+            "circle" to stringResource(R.string.style_shape_circle),
+            "squircle" to stringResource(R.string.style_shape_squircle),
+            "square" to stringResource(R.string.style_shape_square),
+        )
+    val selected = options.firstOrNull { it.first == style.style[Style.ICON_SHAPE] } ?: options.first()
+    DropdownOption(
+        stringResource(R.string.style_icon_shape),
+        value = { BasicText(selected.second, Modifier.weight(1f, fill = false), style = Mono.copy(color = Palette.foreground), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    ) { close ->
+        ChoicePopup(options, selected, BelowAnchorStart, onDismiss = close, onPick = { pick -> style.update { it.with(Style.ICON_SHAPE, pick.first) } }, label = { it.second })
+    }
+}
+
+@Composable
+private fun HomeLabelsOption(style: StyleStore) {
+    val options =
+        listOf(
+            "auto" to stringResource(R.string.style_labels_auto),
+            "show" to stringResource(R.string.style_labels_show),
+            "hide" to stringResource(R.string.style_labels_hide),
+        )
+    val selected = options.firstOrNull { it.first == style.style[Style.ICON_HOME_LABELS] } ?: options.first()
+    DropdownOption(
+        stringResource(R.string.style_home_labels),
+        value = { BasicText(selected.second, Modifier.weight(1f, fill = false), style = Mono.copy(color = Palette.foreground), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    ) { close ->
+        ChoicePopup(options, selected, BelowAnchorStart, onDismiss = close, onPick = { pick -> style.update { it.with(Style.ICON_HOME_LABELS, pick.first) } }, label = { it.second })
+    }
+}
+
+@Composable
+private fun IconTintOption(style: StyleStore) {
+    val value = style.style[Style.ICON_TINT]
+    var typing by remember { mutableStateOf(false) }
+    val none = stringResource(R.string.style_tint_none)
+    val accent = stringResource(R.string.style_tint_accent)
+    val custom = stringResource(R.string.style_tint_custom)
+    val presets = listOf(ColorSpec.NONE to none, "accent" to accent, "red" to "red", "green" to "green", "blue" to "blue", "yellow" to "yellow", "cyan" to "cyan", "magenta" to "magenta", "#" to custom)
+    val currentLabel =
+        when (value) {
+            ColorSpec.NONE -> none
+            ColorSpec.THEME, "accent" -> accent
+            else -> value
+        }
+    DropdownOption(
+        stringResource(R.string.style_icon_tint),
+        value = { BasicText(currentLabel, Modifier.weight(1f, fill = false), style = Mono.copy(color = Palette.foreground), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    ) { close ->
+        ChoicePopup(
+            presets,
+            presets.firstOrNull { it.first == value },
+            BelowAnchorStart,
+            onDismiss = close,
+            onPick = { pick ->
+                if (pick.first == "#") {
+                    typing = true
+                } else {
+                    style.update { it.with(Style.ICON_TINT, pick.first) }
+                }
+            },
+            label = { it.second },
+        )
+    }
+    if (typing) {
+        TextDialog(
+            stringResource(R.string.style_icon_tint),
+            value.takeIf { it.startsWith("#") }.orEmpty(),
+            stringResource(R.string.style_tint_set),
+            hint = "#rrggbb",
+            onDismiss = { typing = false },
+        ) { text ->
+            typing = false
+            val hex = "#" + text.trim().removePrefix("#").lowercase()
+            if (ColorSpec.isValid(hex, noneAllowed = false)) style.update { it.with(Style.ICON_TINT, hex) }
+        }
     }
 }
 
