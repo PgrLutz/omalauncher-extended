@@ -101,6 +101,15 @@ class DesktopManager(
         return Rect(left, top, (left + w).coerceAtMost(ext.width), (top + h).coerceAtMost(ext.height))
     }
 
+    fun hybridLauncherBounds(displayId: Int): Rect? {
+        val ext = externalDisplays.firstOrNull { it.id == displayId } ?: return null
+        val w = (ext.width * 0.42).roundToInt().coerceIn(520, 760).coerceAtMost(ext.width)
+        val h = (ext.height * 0.56).roundToInt().coerceIn(420, 660).coerceAtMost(ext.height)
+        val left = ((ext.width - w) / 2).coerceAtLeast(0)
+        val top = ((ext.height - h) / 2).coerceAtLeast(48)
+        return Rect(left, top, (left + w).coerceAtMost(ext.width), (top + h).coerceAtMost(ext.height))
+    }
+
     var externalDisplays by mutableStateOf<List<ExternalDisplay>>(emptyList())
         private set
 

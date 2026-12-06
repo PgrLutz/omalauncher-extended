@@ -232,6 +232,16 @@ class LinuxWindowActivity : InstantActivity() {
     // Lint flags super.dispatchKeyEvent: ComponentActivity marks its override @RestrictTo, but Activity's is public API.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_SPACE &&
+            event.isAltPressed &&
+            !event.isCtrlPressed &&
+            !event.isMetaPressed &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            runtime.desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID
+        ) {
+            if (event.repeatCount == 0) runtime.openHybridLauncher(currentDisplayId())
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.isMetaPressed && event.action == KeyEvent.ACTION_DOWN) {
             if (event.repeatCount == 0) backInstantly()
             return true

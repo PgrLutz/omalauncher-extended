@@ -1,0 +1,475 @@
+package dev.omalauncher
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.Display
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.omalauncher.apps.AndroidApp
+import dev.omalauncher.linux.LinuxApp
+import dev.omalauncher.system.AppLanguage
+import dev.omalauncher.ui.BracketAction
+import dev.omalauncher.ui.LeftToRight
+import dev.omalauncher.ui.Mono
+import dev.omalauncher.ui.Palette
+import dev.omalauncher.ui.SystemBarsEffect
+import dev.omalauncher.ui.TextSize
+import dev.omalauncher.ui.applySystemBars
+import dev.omalauncher.widgets.WidgetSpec
+
+private sealed interface HybridItem {
+    val key: String
+    val label: String
+    val searchTarget: String
+    val detail: String
+
+    data class Linux(
+        val app: LinuxApp,
+    ) : HybridItem {
+        override val key get() = "l:${app.id}"
+        override val label get() = app.name
+        override val searchTarget get() = "${app.id} ${app.exec}".lowercase()
+        override val detail get() = app.exec
+    }
+
+    data class Owl(
+        val spec: WidgetSpec,
+    ) : HybridItem {
+        override val key get() = "o:${spec.file.name}"
+        override val label get() = spec.name
+        override val searchTarget get() = spec.file.name.lowercase()
+        override val detail get() = spec.file.name
+    }
+
+    data class Android(
+        val app: AndroidApp,
+    ) : HybridItem {
+        override val key get() = "a:${app.key}"
+        override val label get() = app.label
+        override val searchTarget get() = "${app.english.orEmpty()} ${app.component.packageName}".lowercase()
+        override val detail get() = app.component.packageName
+    }
+}
+
+class HybridLauncherActivity : ComponentActivity() {
+    private val runtime get() = (application as App).runtime
+    private var selectedIndex by mutableIntStateOf(0)
+    private var itemCount = 0
+    private var launchCurrentAction: () -> Unit = {}
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        AppLanguage.applyTo(this)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (application !is App) {
+            finish()
+            return
+        }
+        applySystemBars(this, Palette.isLight)
+        val targetDisplayId = resolveTargetDisplayId(intent)
+        setContent {
+            SystemBarsEffect(this)
+            LeftToRight { HybridLauncherContent(targetDisplayId) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        finish()
+    }
+
+    private fun currentDisplayId(): Int =
+        (if (Build.VERSION.SDK_INT >= 30) display else window.decorView.display)?.displayId ?: Display.DEFAULT_DISPLAY
+
+    private fun resolveTargetDisplayId(launchIntent: Intent?): Int {
+        val extra = launchIntent?.getIntExtra(EXTRA_DISPLAY_ID, Display.DEFAULT_DISPLAY) ?: Display.DEFAULT_DISPLAY
+        if (extra != Display.DEFAULT_DISPLAY) return extra
+        val current = currentDisplayId()
+        if (current != Display.DEFAULT_DISPLAY) return current
+        return runtime.desktop.preferredExternalDisplayId()
+    }
+
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val isAltSpace =
+                event.keyCode == KeyEvent.KEYCODE_SPACE &&
+                    event.isAltPressed &&
+                    !event.isCtrlPressed &&
+                    !event.isMetaPressed
+            if (event.keyCode == KeyEvent.KEYCODE_ESCAPE || isAltSpace) {
+                if (event.repeatCount == 0) finish()
+                return true
+            }
+            when {
+                event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    (event.keyCode == KeyEvent.KEYCODE_N && event.isCtrlPressed) ||
+                    (event.keyCode == KeyEvent.KEYCODE_TAB && !event.isShiftPressed) -> {
+                    if (itemCount > 0) selectedIndex = (selectedIndex + 1).coerceAtMost(itemCount - 1)
+                    return true
+                }
+                event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                    (event.keyCode == KeyEvent.KEYCODE_P && event.isCtrlPressed) ||
+                    (event.keyCode == KeyEvent.KEYCODE_TAB && event.isShiftPressed) -> {
+                    if (itemCount > 0) selectedIndex = (selectedIndex - 1).coerceAtLeast(0)
+                    return true
+                }
+                event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (event.repeatCount == 0) launchCurrentAction()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    @Composable
+    private fun HybridLauncherContent(targetDisplayId: Int) {
+        var query by remember { mutableStateOf("") }
+        var linuxOnly by remember { mutableStateOf(true) }
+        val focusRequester = remember { FocusRequester() }
+        val listState = rememberLazyListState()
+
+        LaunchedEffect(Unit) {
+            runtime.refreshApps()
+            runCatching { focusRequester.requestFocus() }
+        }
+
+        val linuxApps = runtime.linuxApps.apps
+        val owlApps = runtime.widgets.apps()
+        val androidApps = runtime.androidApps.apps
+        val recentRank =
+            remember(runtime.usage.recent) {
+                runtime.usage.recent.withIndex().associate { (idx, key) -> key to idx }
+            }
+
+        val items =
+            remember(query, linuxOnly, linuxApps, owlApps, androidApps, recentRank) {
+                buildHybridItems(
+                    query = query,
+                    linuxOnly = linuxOnly,
+                    linuxApps = linuxApps.map(HybridItem::Linux),
+                    otherApps = owlApps.map(HybridItem::Owl) + androidApps.map(HybridItem::Android),
+                    recentRank = recentRank,
+                )
+            }
+
+        itemCount = items.size
+        LaunchedEffect(items.size) {
+            selectedIndex =
+                if (items.isEmpty()) {
+                    0
+                } else {
+                    selectedIndex.coerceIn(0, items.size - 1)
+                }
+        }
+
+        LaunchedEffect(selectedIndex, items.size) {
+            if (items.isNotEmpty() && selectedIndex in items.indices) {
+                listState.scrollToItem(selectedIndex)
+            }
+        }
+
+        fun launchItem(item: HybridItem) {
+            runtime.usage.record(item.key)
+            when (item) {
+                is HybridItem.Linux -> runtime.launch(item.app, targetDisplayId)
+                is HybridItem.Owl -> runtime.openOwlApp(item.spec.file.name, targetDisplayId)
+                is HybridItem.Android -> runtime.androidApps.open(item.app, targetDisplayId)
+            }
+            finish()
+        }
+
+        fun launchCurrent() {
+            val picked = items.getOrNull(selectedIndex)
+            if (picked != null) {
+                launchItem(picked)
+                return
+            }
+            val raw = query.trim()
+            if (raw.isNotEmpty()) {
+                runtime.launchApp(raw)
+                finish()
+            }
+        }
+
+        launchCurrentAction = ::launchCurrent
+
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = ::finish,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = 640.dp)
+                    .heightIn(max = 560.dp)
+                    .fillMaxSize()
+                    .background(Palette.background)
+                    .border(1.dp, Palette.accent)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {}
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    BracketAction(
+                        stringResource(R.string.activity_linux),
+                        if (linuxOnly) Palette.accent else Palette.muted,
+                    ) {
+                        linuxOnly = true
+                        selectedIndex = 0
+                    }
+                    BracketAction(
+                        stringResource(R.string.linux_desktop_open_apps),
+                        if (!linuxOnly) Palette.accent else Palette.muted,
+                    ) {
+                        linuxOnly = false
+                        selectedIndex = 0
+                    }
+                    Spacer(Modifier.weight(1f))
+                    BracketAction(
+                        stringResource(R.string.activity_terminal),
+                        Palette.foreground,
+                    ) {
+                        runtime.terminal(null, getString(R.string.activity_terminal), displayId = targetDisplayId)
+                        finish()
+                    }
+                    BracketAction(
+                        stringResource(R.string.link_close),
+                        Palette.muted,
+                    ) {
+                        finish()
+                    }
+                }
+
+                val fieldStyle = Mono.copy(color = Palette.foreground, fontSize = TextSize.Item)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Palette.surface)
+                        .border(1.dp, Palette.border)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = {
+                            query = it
+                            selectedIndex = 0
+                        },
+                        singleLine = true,
+                        textStyle = fieldStyle,
+                        cursorBrush = SolidColor(Palette.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { launchCurrent() }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                        decorationBox = { inner ->
+                            Box {
+                                if (query.isEmpty()) {
+                                    BasicText(
+                                        stringResource(R.string.prompt_hint_apps),
+                                        style = fieldStyle.copy(color = Palette.muted),
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                }
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (items.isEmpty() && query.isNotBlank()) {
+                        val raw = query.trim()
+                        item {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(Palette.surface)
+                                    .border(1.dp, Palette.accent)
+                                    .clickable {
+                                        runtime.launchApp(raw)
+                                        finish()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                BasicText(
+                                    "> $raw",
+                                    style = Mono.copy(color = Palette.accent, fontSize = TextSize.Item),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(items, key = { _, it -> it.key }) { index, item ->
+                            val selected = index == selectedIndex
+                            val icon = itemIcon(item)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(if (selected) Palette.surface else Color.Transparent)
+                                    .clickable { launchItem(item) }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .width(3.dp)
+                                        .height(20.dp)
+                                        .background(if (selected) Palette.accent else Color.Transparent),
+                                )
+                                if (icon != null) {
+                                    Image(
+                                        bitmap = icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                } else {
+                                    Spacer(Modifier.size(24.dp))
+                                }
+                                BasicText(
+                                    item.label,
+                                    style = Mono.copy(color = Palette.foreground, fontSize = TextSize.Item),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                BasicText(
+                                    item.detail,
+                                    style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 200.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun itemIcon(item: HybridItem): ImageBitmap? =
+        when (item) {
+            is HybridItem.Linux -> runtime.linuxApps.icons[item.app.id]
+            is HybridItem.Owl -> runtime.owlIcon(item.spec, mono = false)
+            is HybridItem.Android -> runtime.androidApps.icons[item.app.key]
+        }
+
+    private fun buildHybridItems(
+        query: String,
+        linuxOnly: Boolean,
+        linuxApps: List<HybridItem.Linux>,
+        otherApps: List<HybridItem>,
+        recentRank: Map<String, Int>,
+    ): List<HybridItem> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) {
+            val pool = if (linuxOnly) linuxApps else linuxApps + otherApps
+            return pool.sortedWith(
+                compareBy<HybridItem> { recentRank[it.key] ?: Int.MAX_VALUE }
+                    .thenBy { it.label.lowercase() },
+            )
+        }
+        val linuxMatches = scoredMatches(linuxApps, q, recentRank)
+        if (linuxOnly && linuxMatches.isNotEmpty()) return linuxMatches
+        val extraMatches = scoredMatches(otherApps, q, recentRank)
+        return (linuxMatches + extraMatches)
+    }
+
+    private fun scoredMatches(
+        items: List<HybridItem>,
+        queryLower: String,
+        recentRank: Map<String, Int>,
+    ): List<HybridItem> {
+        return items
+            .mapNotNull { item ->
+                val nameLower = item.label.lowercase()
+                val score =
+                    when {
+                        nameLower.startsWith(queryLower) -> 0
+                        nameLower.contains(queryLower) -> 1
+                        item.searchTarget.contains(queryLower) -> 2
+                        else -> null
+                    }
+                score?.let { it to item }
+            }.sortedWith(
+                compareBy<Pair<Int, HybridItem>> { it.first }
+                    .thenBy { recentRank[it.second.key] ?: Int.MAX_VALUE }
+                    .thenBy { it.second.label.lowercase() },
+            ).map { it.second }
+    }
+
+    companion object {
+        const val ACTION = "dev.omalauncher.action.HYBRID_LAUNCHER"
+        const val EXTRA_DISPLAY_ID = "display_id"
+    }
+}

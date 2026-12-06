@@ -41,6 +41,7 @@ object DesktopCompatPolicyHook {
         if (simple == "MainActivity" || simple == "SecondaryHomeActivity") return false
         if (simple == "DesktopActivity") return cfg.desktopMode == "windowed-sway"
         return simple == "LinuxWindowActivity" ||
+            simple == "HybridLauncherActivity" ||
             simple.endsWith("Window") ||
             simple == "FilesActivity" ||
             simple == "SettingsActivity" ||

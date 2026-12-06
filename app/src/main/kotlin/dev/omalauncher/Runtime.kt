@@ -768,12 +768,15 @@ class Runtime(
         shortcut.owl?.let(::openOwlApp)
     }
 
-    fun launch(app: LinuxApp) {
-        if (app.exec == FILES_COMMAND) return openFiles()
-        if (app.exec == EDIT_COMMAND) return edit()
-        if (app.exec == VOICE_COMMAND) return openVoice()
-        if (app.terminal) return terminal(app.exec, app.name)
-        if (app.exec == TERMINAL_COMMAND && builtInTerminal) return terminal(null, app.name)
+    fun launch(
+        app: LinuxApp,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+    ) {
+        if (app.exec == FILES_COMMAND) return openFiles(displayId = displayId)
+        if (app.exec == EDIT_COMMAND) return edit(displayId = displayId)
+        if (app.exec == VOICE_COMMAND) return openVoice(displayId = displayId)
+        if (app.terminal) return terminal(app.exec, app.name, displayId = displayId)
+        if (app.exec == TERMINAL_COMMAND && builtInTerminal) return terminal(null, app.name, displayId = displayId)
         // Single-instance apps exit on a second launch, showing nothing. Quickshell apps (App Finder) all share the
         // app_id org.quickshell; their window title is their name.
         wm.appWindows
@@ -837,6 +840,26 @@ class Runtime(
 
     fun iconNamed(name: String): ImageBitmap? = linuxApps.apps.firstOrNull { it.name == name }?.let { linuxApps.icons[it.id] }
 
+    fun openHybridLauncher(displayId: Int = desktop.preferredExternalDisplayId()) {
+        val intent =
+            Intent(context, HybridLauncherActivity::class.java)
+                .setAction(HybridLauncherActivity.ACTION)
+                .putExtra(HybridLauncherActivity.EXTRA_DISPLAY_ID, displayId)
+        val bounds = if (displayId != Display.DEFAULT_DISPLAY) desktop.hybridLauncherBounds(displayId) else null
+        desktop.startWindowActivity(intent, displayId, bounds)
+    }
+
+    private fun startFeatureWindow(
+        intent: Intent,
+        displayId: Int,
+    ) {
+        if (displayId != Display.DEFAULT_DISPLAY) {
+            desktop.startWindowActivity(intent, displayId, desktop.externalFreeformBounds(displayId, full = false))
+        } else {
+            InstantActivity.startInstantly(context, intent)
+        }
+    }
+
     fun openSettings(
         page: SettingsPage = SettingsPage.Settings,
         homePage: Int? = null,
@@ -844,27 +867,34 @@ class Runtime(
         InstantActivity.startInstantly(context, SettingsActivity.intent(context, page, homePage))
     }
 
-    fun openOwlApp(name: String) {
-        if (widgets.isApp(name)) InstantActivity.startInstantly(context, OwlAppActivity.intent(context, name))
+    fun openOwlApp(
+        name: String,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+    ) {
+        if (widgets.isApp(name)) startFeatureWindow(OwlAppActivity.intent(context, name), displayId)
     }
 
-    fun openVoice() {
-        InstantActivity.startInstantly(context, Intent(context, VoiceActivity::class.java))
+    fun openVoice(displayId: Int = Display.DEFAULT_DISPLAY) {
+        startFeatureWindow(Intent(context, VoiceActivity::class.java), displayId)
     }
 
     fun editByVoice(spec: WidgetSpec) {
         InstantActivity.startInstantly(context, VoiceActivity.edit(context, spec.file.name))
     }
 
-    fun openFiles(path: String? = null) {
-        InstantActivity.startInstantly(context, Intent(context, FilesActivity::class.java).putExtra(FilesActivity.EXTRA_PATH, path))
+    fun openFiles(
+        path: String? = null,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+    ) {
+        startFeatureWindow(Intent(context, FilesActivity::class.java).putExtra(FilesActivity.EXTRA_PATH, path), displayId)
     }
 
     fun edit(
         path: String? = null,
         done: String? = null,
+        displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
-        InstantActivity.startInstantly(context, EditorActivity.intent(context, path, done))
+        startFeatureWindow(EditorActivity.intent(context, path, done), displayId)
     }
 
     fun launch(

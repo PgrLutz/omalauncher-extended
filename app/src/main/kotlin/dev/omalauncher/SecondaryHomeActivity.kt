@@ -1,10 +1,12 @@
 package dev.omalauncher
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.Display
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -72,6 +74,21 @@ class SecondaryHomeActivity : ComponentActivity() {
     private fun currentDisplayId(): Int =
         (if (Build.VERSION.SDK_INT >= 30) display else window.decorView.display)?.displayId ?: Display.DEFAULT_DISPLAY
 
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_SPACE &&
+            event.isAltPressed &&
+            !event.isCtrlPressed &&
+            !event.isMetaPressed &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            runtime.desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID
+        ) {
+            if (event.repeatCount == 0) runtime.openHybridLauncher(currentDisplayId())
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     @Composable
     private fun SecondaryHomeContent() {
         val displayId = currentDisplayId()
@@ -106,7 +123,11 @@ class SecondaryHomeActivity : ComponentActivity() {
                         }
                     }
                     BracketAction(stringResource(R.string.linux_desktop_open_apps), Palette.foreground) {
-                        actionsExpanded = !actionsExpanded
+                        if (runtime.desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID) {
+                            runtime.openHybridLauncher(displayId)
+                        } else {
+                            actionsExpanded = !actionsExpanded
+                        }
                     }
                 }
                 if (actionsExpanded) {

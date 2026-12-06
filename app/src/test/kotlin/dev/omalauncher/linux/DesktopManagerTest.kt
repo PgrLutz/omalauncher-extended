@@ -1,5 +1,6 @@
 package dev.omalauncher.linux
 
+import dev.omalauncher.HybridLauncherActivity
 import dev.omalauncher.theme.DesktopTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -99,5 +100,11 @@ class DesktopManagerTest {
         assertEquals(DesktopManager.MODE_WINDOWED_SWAY, DesktopManager.normalizeMode("  WINDOWED-SWAY "))
         assertEquals(DesktopManager.MODE_HYBRID, DesktopManager.normalizeMode("hybrid"))
         assertEquals(listOf("sway", "windowed-sway", "hybrid"), DesktopManager.MODES)
+    }
+
+    @Test
+    fun hybridLauncherActionMatchesBridgeConstant() {
+        assertEquals("dev.omalauncher.action.HYBRID_LAUNCHER", HybridLauncherActivity.ACTION)
+        assertEquals("hybrid", DesktopManager.MODE_HYBRID)
     }
 }

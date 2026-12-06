@@ -189,6 +189,17 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) keyPressed(window.decorView)
+        if (event.keyCode == KeyEvent.KEYCODE_SPACE &&
+            event.isAltPressed &&
+            !event.isCtrlPressed &&
+            !event.isMetaPressed &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            runtime.desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID &&
+            runtime.desktop.externalDisplays.isNotEmpty()
+        ) {
+            if (event.repeatCount == 0) runtime.openHybridLauncher(runtime.desktop.preferredExternalDisplayId())
+            return true
+        }
         if (event.isMetaPressed && event.action == KeyEvent.ACTION_DOWN && shortcut(event.keyCode)) return true
         if (event.keyCode != KeyEvent.KEYCODE_BACK && runtime.terminals.active != null && runtime.keyboard.handle(event)) return true
         if (movesFocus(event.keyCode) && event.action == KeyEvent.ACTION_DOWN) {

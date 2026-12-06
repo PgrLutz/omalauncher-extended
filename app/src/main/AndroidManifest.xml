@@ -248,6 +248,24 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".HybridLauncherActivity"
+            android:label="@string/activity_linux"
+            android:theme="@style/Theme.Omalauncher.Dialog"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.hybrid_launcher"
+            android:windowSoftInputMode="adjustResize|stateVisible">
+            <intent-filter>
+                <action android:name="dev.omalauncher.action.HYBRID_LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Recents names a task after its activity's manifest label, so the common windows get their own. -->
         <activity-alias
             android:name=".TerminalWindow"
