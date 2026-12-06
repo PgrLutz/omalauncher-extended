@@ -274,6 +274,32 @@ ensure_selinux_mcs() {
   trap - EXIT INT TERM
 }
 
+ensure_wayland_sepolicy() {
+  [ -e "$ROOTFS/dev/.omalauncher-wl-sepolicy" ] && return 0
+  WL_POLICY="allow untrusted_app tmpfs file { read write getattr map }; allow untrusted_app ksu fd use; allow untrusted_app ksu fifo_file { read write getattr }"
+  KSUD_BIN=""
+  for c in /data/adb/ksu/bin/ksud /data/adb/ksud; do
+    if [ -x "$c" ]; then
+      KSUD_BIN=$c
+      break
+    fi
+  done
+  if [ -z "$KSUD_BIN" ]; then
+    KSUD_BIN=$(command -v ksud 2>/dev/null || true)
+  fi
+  if [ -n "$KSUD_BIN" ] && [ -x "$KSUD_BIN" ]; then
+    "$KSUD_BIN" sepolicy patch "$WL_POLICY" >/dev/null 2>&1 && : >"$ROOTFS/dev/.omalauncher-wl-sepolicy" 2>/dev/null || true
+  elif command -v magiskpolicy >/dev/null 2>&1; then
+    magiskpolicy --live \
+      "allow untrusted_app tmpfs file { read write getattr map }" \
+      "allow untrusted_app ksu fd use" \
+      "allow untrusted_app ksu fifo_file { read write getattr }" \
+      >/dev/null 2>&1 && : >"$ROOTFS/dev/.omalauncher-wl-sepolicy" 2>/dev/null || true
+  else
+    : >"$ROOTFS/dev/.omalauncher-wl-sepolicy" 2>/dev/null || true
+  fi
+}
+
 if [ ! -e "$ROOTFS/dev/.omalauncher-ready" ] || [ ! -e "$ROOTFS/proc/self" ]; then
   setup_mounts || exit 1
 else
@@ -284,6 +310,10 @@ fi
 
 if [ ! -e "$ROOTFS/dev/.omalauncher-ctx-ready" ]; then
   ensure_selinux_mcs
+fi
+
+if [ ! -e "$ROOTFS/dev/.omalauncher-wl-sepolicy" ]; then
+  ensure_wayland_sepolicy
 fi
 
 CHROOT_BIN=/system/bin/chroot
@@ -318,12 +348,12 @@ if [ "${OMALAUNCHER_DROP_UID:-0}" = "1" ] && [ "${APP_GID:-0}" -gt 0 ] 2>/dev/nu
   if ! grep -q ":1023:" "$ROOTFS/etc/group" 2>/dev/null; then
     printf 'aid_media_rw:x:1023:\n' >>"$ROOTFS/etc/group" 2>/dev/null || true
   fi
-  if [ ! -e "$ROOTFS/dev/.omalauncher-uid-fixed" ]; then
-    for rel in .mozilla .config/chromium .config/google-chrome .config/Code .cache/mozilla .cache/chromium; do
+  if [ ! -e "$ROOTFS/dev/.omalauncher-uid-fixed-v2" ]; then
+    for rel in .mozilla .config/chromium .config/google-chrome .config/Code .cache/mozilla .cache/chromium .cache/mesa_shader_cache .local/share/pki; do
       target="$ROOTFS/root/$rel"
       [ -e "$target" ] && find "$target" -user 0 -exec chown -h "$APP_GID:$APP_GID" {} + 2>/dev/null || true
     done
-    : >"$ROOTFS/dev/.omalauncher-uid-fixed" 2>/dev/null || true
+    : >"$ROOTFS/dev/.omalauncher-uid-fixed-v2" 2>/dev/null || true
   fi
 fi
 

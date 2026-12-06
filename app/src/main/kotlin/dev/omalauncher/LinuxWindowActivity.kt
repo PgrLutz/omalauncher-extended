@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.Display
@@ -194,6 +195,9 @@ class LinuxWindowActivity : InstantActivity() {
         }
     }
 
+    private fun currentDisplayId(): Int =
+        (if (Build.VERSION.SDK_INT >= 30) display else getWindow().decorView.display)?.displayId ?: Display.DEFAULT_DISPLAY
+
     override fun onStart() {
         super.onStart()
         runtime.screenStarted()
@@ -201,6 +205,7 @@ class LinuxWindowActivity : InstantActivity() {
 
     override fun onResume() {
         super.onResume()
+        runtime.desktop.registerForegroundHost(currentDisplayId(), this)
         window?.let(runtime.wm::focus)
         if (terminal != null) takeKeyboard()
         runtime.keyboard.imagePicker = imagePicker
@@ -252,6 +257,7 @@ class LinuxWindowActivity : InstantActivity() {
     /** Android sends the lift of keys held as the window goes, like Super, elsewhere. */
     override fun onPause() {
         super.onPause()
+        runtime.desktop.unregisterForegroundHost(this)
         runtime.keyboard.releaseHeld()
         if (runtime.keyboard.imagePicker === imagePicker) runtime.keyboard.imagePicker = null
         asks.paused(runtime)

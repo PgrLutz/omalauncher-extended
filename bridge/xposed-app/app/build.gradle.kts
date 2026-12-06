@@ -19,8 +19,8 @@ android {
         applicationId = "dev.omalauncher.bridge"
         minSdk = 29
         targetSdk = 35
-        versionCode = 62
-        versionName = "1.18.3"
+        versionCode = 63
+        versionName = "1.18.4"
     }
 
     signingConfigs {

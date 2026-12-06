@@ -42,9 +42,12 @@ class SessionBus(
             synchronized(runLock) { while (!running) runLock.wait() }
             val started = SystemClock.elapsedRealtime()
             val reap = reapDaemonPrefix("dbus-daemon", listOf("${Proot.GUEST_RUNTIME_DIR}/bus"))
+            val ensureLocal = "mkdir -p /etc/dbus-1 && printf '%s' ${shellQuote(LOCAL_CONFIG)} >/etc/dbus-1/session-local.conf; "
             val code =
                 runCatching {
-                    proot.run("${reap}exec dbus-daemon --session --address=$ADDRESS --nofork --nopidfile") { Log.i(TAG, "[dbus-daemon] $it") }
+                    proot.run("${reap}${ensureLocal}exec dbus-daemon --session --address=$ADDRESS --nofork --nopidfile") {
+                        Log.i(TAG, "[dbus-daemon] $it")
+                    }
                 }.getOrElse { -1 }
             if (SystemClock.elapsedRealtime() - started > MAX_BACKOFF_MS) backoff = 1000L
             Log.w(TAG, "dbus-daemon exited $code; restarting in ${backoff / 1000} s")
@@ -56,5 +59,16 @@ class SessionBus(
     companion object {
         /** DBUS_SESSION_BUS_ADDRESS in the guest: where systemd puts a user's bus, so what looks there without asking finds it too. */
         const val ADDRESS = "unix:path=${Proot.GUEST_RUNTIME_DIR}/bus"
+
+        internal val LOCAL_CONFIG =
+            """
+            <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+             "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+            <busconfig>
+              <policy context="default">
+                <allow user="*"/>
+              </policy>
+            </busconfig>
+            """.trimIndent() + "\n"
     }
 }

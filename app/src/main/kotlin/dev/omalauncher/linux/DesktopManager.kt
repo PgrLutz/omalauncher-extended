@@ -7,10 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Display
+import android.window.SplashScreen
 import androidx.annotation.MainThread
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -662,6 +664,56 @@ class DesktopManager(
             }
         }
         runCatching { context.startActivity(intent) }
+    }
+
+    fun preferredExternalDisplayId(): Int =
+        activeDisplayId.takeIf { id -> id != Display.DEFAULT_DISPLAY && externalDisplays.any { it.id == id } }
+            ?: externalDisplays.firstOrNull()?.id
+            ?: Display.DEFAULT_DISPLAY
+
+    fun startWindowActivity(
+        intent: Intent,
+        targetDisplayId: Int = Display.DEFAULT_DISPLAY,
+        launchBounds: Rect? = null,
+    ) {
+        val prepared = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        val needsSplash = Build.VERSION.SDK_INT >= 33
+        val needsDisplay = targetDisplayId != Display.DEFAULT_DISPLAY
+        val options =
+            if (needsSplash || needsDisplay || launchBounds != null) {
+                ActivityOptions.makeBasic().apply {
+                    if (needsSplash) setSplashScreenStyle(SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR)
+                    if (needsDisplay) setLaunchDisplayId(targetDisplayId)
+                    if (launchBounds != null) setLaunchBounds(launchBounds)
+                }.toBundle()
+            } else {
+                null
+            }
+        if (needsDisplay) {
+            val host =
+                foregroundHost
+                    ?.takeIf { (hostDisplay, _) -> hostDisplay == targetDisplayId || hostDisplay != Display.DEFAULT_DISPLAY }
+                    ?.second
+                    ?.get()
+                    ?.takeIf { !it.isFinishing && !it.isDestroyed }
+            if (host != null && runCatching { host.startActivity(prepared, options) }.isSuccess) return
+            val am = context.getSystemService(ActivityManager::class.java)
+            val allowed = runCatching { am.isActivityStartAllowedOnDisplay(context, targetDisplayId, prepared) }.getOrDefault(false)
+            if (allowed && runCatching { context.startActivity(prepared, options) }.isSuccess) return
+            val component = prepared.component
+            if (component != null && KernelSu.available()) {
+                val dataFlag = prepared.dataString?.let { " -d ${shellQuote(it)}" }.orEmpty()
+                val cmd =
+                    "am start --display $targetDisplayId -f 0x${Integer.toHexString(prepared.flags)}$dataFlag" +
+                        " -n ${shellQuote(component.flattenToShortString())}"
+                scope.launch(Dispatchers.IO) {
+                    runCatching { KernelSu.exec(cmd, timeoutSeconds = 5) }
+                }
+                return
+            }
+        }
+        val launched = runCatching { context.startActivity(prepared, options) }.isSuccess
+        if (!launched && needsDisplay) runCatching { context.startActivity(prepared) }
     }
 
     fun launchPackageOnExternal(

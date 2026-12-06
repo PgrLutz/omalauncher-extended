@@ -60,6 +60,11 @@ class KernelSuTest {
             assertEquals(check.inputStream.bufferedReader().readText(), 0, check.exitValue())
         }
 
+        val enterChroot = File("src/main/assets/enter_chroot.sh").readText()
+        assertTrue(enterChroot.contains("ensure_wayland_sepolicy"))
+        assertTrue(enterChroot.contains("allow untrusted_app tmpfs file"))
+        assertTrue(enterChroot.contains(".local/share/pki"))
+
         val androidSu = File("src/main/assets/android-su.sh")
         assertTrue(androidSu.readText().contains("FIX_NULL_FDS"))
         val help = ProcessBuilder("/bin/sh", androidSu.absolutePath, "--help").redirectErrorStream(true).start()
@@ -148,5 +153,10 @@ class KernelSuTest {
     fun execReturnsResultWithoutThrowingWhenSuMissing() {
         val res = KernelSu.exec("true", timeoutSeconds = 1)
         assertTrue(res.exitCode >= 0)
+    }
+
+    @Test
+    fun sessionBusLocalConfigAllowsAllUsers() {
+        assertTrue(SessionBus.LOCAL_CONFIG.contains("<allow user=\"*\"/>"))
     }
 }

@@ -297,7 +297,7 @@ class Runtime(
             val targetDisplay =
                 when {
                     desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID ->
-                        desktop.externalDisplays.firstOrNull()?.id ?: Display.DEFAULT_DISPLAY
+                        desktop.preferredExternalDisplayId()
                     desktop.activeExternalHostDisplayId() != Display.DEFAULT_DISPLAY ->
                         desktop.activeExternalHostDisplayId()
                     else -> Display.DEFAULT_DISPLAY
@@ -324,8 +324,7 @@ class Runtime(
             } else {
                 null
             }
-        InstantActivity.startInstantly(
-            context,
+        desktop.startWindowActivity(
             Intent()
                 .setClassName(context, "dev.omalauncher.$activity")
                 .setData(Uri.parse(uri))
@@ -741,12 +740,13 @@ class Runtime(
             val runs = agent ?: AGENTS.firstOrNull { it.name == name }
             val window = terminalWindows.add(command, name, runs, terminalFont.sizeOf(command))
             val targetDisplay =
-                if (displayId != Display.DEFAULT_DISPLAY) {
-                    displayId
-                } else if (desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID && desktop.hybridActive) {
-                    desktop.externalDisplays.firstOrNull()?.id ?: Display.DEFAULT_DISPLAY
-                } else {
-                    Display.DEFAULT_DISPLAY
+                when {
+                    displayId != Display.DEFAULT_DISPLAY -> displayId
+                    desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID && desktop.hybridActive ->
+                        desktop.preferredExternalDisplayId()
+                    desktop.activeExternalHostDisplayId() != Display.DEFAULT_DISPLAY ->
+                        desktop.activeExternalHostDisplayId()
+                    else -> Display.DEFAULT_DISPLAY
                 }
             openWindowTask(name, runs, "omarchy://${TerminalWindows.HOST}/${window.id}", targetDisplay)
             return
