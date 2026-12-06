@@ -90,11 +90,93 @@ jobs:
           name: omalauncher-ksu-apk
           path: app/build/outputs/apk/ksu/release/app-ksu-release.apk
 
+  build-bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.13'
+
+      - name: Configure optional release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            cat > keystore.properties <<EOF
+          storeFile=$RUNNER_TEMP/upload.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          fi
+
+      - name: Package KernelSU Module Zip
+        run: |
+          mkdir -p dist
+          chmod 755 bridge/ksu-module/service.sh bridge/ksu-module/customize.sh bridge/ksu-module/META-INF/com/google/android/update-binary
+          (cd bridge/ksu-module && zip -r ../../dist/omalauncher-bridge-ksu.zip .)
+
+      - name: Build Vector/LSPosed Module APK
+        working-directory: bridge/xposed-app
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Stage Bridge Artifacts
+        run: |
+          apk=$(find bridge/xposed-app/app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          test -n "$apk"
+          cp "$apk" dist/omalauncher-bridge-lsposed.apk
+          ls -la dist/
+
+      - name: Upload bridge artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: omalauncher-bridge-artifacts
+          path: dist/*
+
+  publish-release:
+    needs: [build, build-bridge]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download launcher APK artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: omalauncher-ksu-apk
+          path: release-files
+
+      - name: Download bridge artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: omalauncher-bridge-artifacts
+          path: release-files
+
       - name: Publish GitHub Release for version tags
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/ksu/release/app-ksu-release.apk omalauncher-ksu.apk
-          gh release create "${GITHUB_REF_NAME}" omalauncher-ksu.apk --title "Omalauncher KSU ${GITHUB_REF_NAME}" --generate-notes || \
-            gh release upload "${GITHUB_REF_NAME}" omalauncher-ksu.apk --clobber
+          mv release-files/app-ksu-release.apk release-files/omalauncher-ksu.apk
+          ls -la release-files/
+          gh release create "${GITHUB_REF_NAME}" \
+            release-files/omalauncher-ksu.apk \
+            release-files/omalauncher-bridge-ksu.zip \
+            release-files/omalauncher-bridge-lsposed.apk \
+            --title "Omalauncher KSU + Bridge ${GITHUB_REF_NAME}" \
+            --generate-notes || \
+            gh release upload "${GITHUB_REF_NAME}" \
+              release-files/omalauncher-ksu.apk \
+              release-files/omalauncher-bridge-ksu.zip \
+              release-files/omalauncher-bridge-lsposed.apk \
+              --clobber

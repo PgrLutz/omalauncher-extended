@@ -97,8 +97,11 @@ class DesktopActivity : ComponentActivity() {
     }
 
     private fun enterImmersive() {
-        if (runtime.desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_WINDOWED_SWAY) return
         val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (runtime.desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_WINDOWED_SWAY) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            return
+        }
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
@@ -233,6 +236,7 @@ class DesktopActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         runtime.desktop.registerForegroundHost(currentDisplayId(), this)
+        runtime.desktop.setSwayForeground(true)
         enterImmersive()
         hideSystemPointer()
         applyDisplayRefreshRate(runtime.desktop.activeModeId, runtime.desktop.activeRefreshRate)
@@ -250,6 +254,7 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        runtime.desktop.setSwayForeground(false)
         runtime.desktop.unregisterForegroundHost(this)
         runtime.keyboard.releaseHeld()
     }

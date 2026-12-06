@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -19,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.omalauncher.DesktopActivity
 import dev.omalauncher.R
-import dev.omalauncher.SecondaryHomeActivity
 import dev.omalauncher.theme.Style
 import dev.omalauncher.theme.StyleStore
 import dev.omalauncher.ui.WindowManager
@@ -78,6 +78,24 @@ class DesktopManager(
     private var watching = false
     private var expectedSize = 1920 to 1080
     private var generation = 0
+    private var freeformStagger = 0
+
+    @Volatile
+    private var swayForeground = false
+
+    fun externalFreeformBounds(
+        displayId: Int,
+        full: Boolean,
+    ): Rect? {
+        val ext = externalDisplays.firstOrNull { it.id == displayId } ?: return null
+        if (full) return Rect(0, 0, ext.width, ext.height)
+        val w = (ext.width * 0.78).roundToInt().coerceAtLeast(640)
+        val h = (ext.height * 0.78).roundToInt().coerceAtLeast(480)
+        val offset = (freeformStagger++ % 5) * 32
+        val left = ((ext.width - w) / 2 + offset).coerceIn(0, (ext.width - w).coerceAtLeast(0))
+        val top = ((ext.height - h) / 2 + offset).coerceIn(48, (ext.height - h).coerceAtLeast(48))
+        return Rect(left, top, (left + w).coerceAtMost(ext.width), (top + h).coerceAtMost(ext.height))
+    }
 
     var externalDisplays by mutableStateOf<List<ExternalDisplay>>(emptyList())
         private set
@@ -161,7 +179,32 @@ class DesktopManager(
         recheckInstalled()
         val configuredMax = style.style[Style.DESKTOP_MAX_TASKS]
         if (configuredMax > 0) applyMaxTasksIfRoot(configuredMax)
+        syncBridgeState()
         displayManager.registerDisplayListener(listener, main)
+    }
+
+    fun setSwayForeground(active: Boolean) {
+        if (swayForeground == active) return
+        swayForeground = active
+        syncBridgeState()
+    }
+
+    fun syncBridgeState() {
+        if (!KernelSu.available()) return
+        val curMode = mode
+        val isSwayRunning = running
+        val isSwayFront = swayForeground
+        val dispId = activeDisplayId
+        scope.launch(Dispatchers.IO) {
+            val cmd =
+                "if [ -d /data/adb/omalauncher-bridge ]; then " +
+                    "tmp=/data/adb/omalauncher-bridge/.state.tmp; " +
+                    "printf 'desktop_mode=%s\\nsway_active=%s\\nsway_foreground=%s\\nexternal_display_id=%s\\n' " +
+                    "'$curMode' '$isSwayRunning' '$isSwayFront' '$dispId' > \"\$tmp\" && " +
+                    "chmod 644 \"\$tmp\" && mv \"\$tmp\" /data/adb/omalauncher-bridge/state.properties; " +
+                    "fi"
+            runCatching { KernelSu.exec(cmd, timeoutSeconds = 3) }
+        }
     }
 
     fun registerForegroundHost(
@@ -178,6 +221,7 @@ class DesktopManager(
     fun setMode(value: String) {
         val normalized = normalizeMode(value)
         style.update { it.with(Style.DESKTOP_MODE, normalized) }
+        syncBridgeState()
     }
 
     fun setMaxTasks(limit: Int) {
@@ -349,9 +393,9 @@ class DesktopManager(
             activeScale = hostScale
             activeSwayScale = swayScale
             lastError = null
-            if (targetId != Display.DEFAULT_DISPLAY) {
-                launchTargetActivity(SecondaryHomeActivity::class.java, targetId)
-            }
+            val configuredMax = style.style[Style.DESKTOP_MAX_TASKS]
+            if (configuredMax > 0) applyMaxTasksIfRoot(configuredMax)
+            syncBridgeState()
             return true
         }
         if (!recheckInstalled()) {
@@ -365,6 +409,7 @@ class DesktopManager(
             activeSwayScale = swayScale
             launchActivity(targetId)
             applySwayOutputLive(swayScale)
+            syncBridgeState()
             return true
         }
         val myGen = ++generation
@@ -376,6 +421,7 @@ class DesktopManager(
         starting = true
         running = true
         lastError = null
+        syncBridgeState()
         launchActivity(targetId)
         thread(name = "omarchy-desktop", isDaemon = true) {
             runCatching { ensureThemeRendered() }
@@ -400,6 +446,8 @@ class DesktopManager(
                 window = null
                 starting = false
                 running = false
+                swayForeground = false
+                syncBridgeState()
                 onCloseActivity?.invoke()
             }
         }
@@ -408,6 +456,8 @@ class DesktopManager(
 
     fun park(): Boolean {
         if (!running || window == null) return false
+        swayForeground = false
+        syncBridgeState()
         onParkActivity?.invoke()
         return true
     }
@@ -418,6 +468,8 @@ class DesktopManager(
         window = null
         starting = false
         running = false
+        swayForeground = false
+        syncBridgeState()
         if (w != null) wm.close(w)
         onCloseActivity?.invoke()
         if (isLinuxRunning()) {
@@ -491,17 +543,30 @@ class DesktopManager(
         if (swayChanged) applySwayOutputLive(sway)
     }
 
-    fun launchActivity(targetDisplayId: Int) = launchTargetActivity(DesktopActivity::class.java, targetDisplayId)
+    fun launchActivity(targetDisplayId: Int) {
+        val bounds =
+            if (targetDisplayId != Display.DEFAULT_DISPLAY && mode == MODE_WINDOWED_SWAY) {
+                externalFreeformBounds(targetDisplayId, full = true)
+            } else {
+                null
+            }
+        launchTargetActivity(DesktopActivity::class.java, targetDisplayId, bounds)
+    }
 
     private fun launchTargetActivity(
         activityClass: Class<*>,
         targetDisplayId: Int,
+        launchBounds: Rect? = null,
     ) {
         val intent =
             Intent(context, activityClass)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         if (targetDisplayId != Display.DEFAULT_DISPLAY) {
-            val options = ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId).toBundle()
+            val options =
+                ActivityOptions.makeBasic().apply {
+                    setLaunchDisplayId(targetDisplayId)
+                    if (launchBounds != null) setLaunchBounds(launchBounds)
+                }.toBundle()
             val host =
                 foregroundHost
                     ?.takeIf { (hostDisplay, _) -> hostDisplay == targetDisplayId || hostDisplay != Display.DEFAULT_DISPLAY }
@@ -529,9 +594,18 @@ class DesktopManager(
             context.packageManager.getLaunchIntentForPackage(packageName)
                 ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 ?: return false
+        val launchBounds =
+            if (targetId != Display.DEFAULT_DISPLAY && mode == MODE_HYBRID) {
+                externalFreeformBounds(targetId, full = false)
+            } else {
+                null
+            }
         val options =
             if (targetId != Display.DEFAULT_DISPLAY) {
-                ActivityOptions.makeBasic().setLaunchDisplayId(targetId).toBundle()
+                ActivityOptions.makeBasic().apply {
+                    setLaunchDisplayId(targetId)
+                    if (launchBounds != null) setLaunchBounds(launchBounds)
+                }.toBundle()
             } else {
                 null
             }

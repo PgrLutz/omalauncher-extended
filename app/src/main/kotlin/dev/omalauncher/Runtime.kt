@@ -315,6 +315,12 @@ class Runtime(
                 "btop" -> "BtopWindow"
                 else -> agent?.windowAlias ?: "LinuxWindowActivity"
             }
+        val bounds =
+            if (displayId != Display.DEFAULT_DISPLAY) {
+                desktop.externalFreeformBounds(displayId, full = false)
+            } else {
+                null
+            }
         InstantActivity.startInstantly(
             context,
             Intent()
@@ -322,6 +328,7 @@ class Runtime(
                 .setData(Uri.parse(uri))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
             displayId,
+            bounds,
         )
     }
 

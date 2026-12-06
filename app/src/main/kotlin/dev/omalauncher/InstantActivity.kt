@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
@@ -136,14 +137,16 @@ abstract class InstantActivity : ComponentActivity() {
             context: Context,
             intent: Intent,
             displayId: Int = Display.DEFAULT_DISPLAY,
+            launchBounds: Rect? = null,
         ) {
             val needsSplash = Build.VERSION.SDK_INT >= 33
             val needsDisplay = displayId != Display.DEFAULT_DISPLAY
             val options =
-                if (needsSplash || needsDisplay) {
+                if (needsSplash || needsDisplay || launchBounds != null) {
                     ActivityOptions.makeBasic().apply {
                         if (needsSplash) setSplashScreenStyle(SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR)
                         if (needsDisplay) setLaunchDisplayId(displayId)
+                        if (launchBounds != null) setLaunchBounds(launchBounds)
                     }.toBundle()
                 } else {
                     null
