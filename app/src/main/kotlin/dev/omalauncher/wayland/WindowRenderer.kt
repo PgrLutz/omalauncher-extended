@@ -176,7 +176,24 @@ class WindowRenderer(
         val buffer = Native.windowBegin(native)
         if (buffer == 0L) return false
         buffers.repaint(buffer, Native.windowCanary(native), dirty, width, height)
-        Native.windowClear(native, dirty, background)
+        val d0 = dirty[0]
+        val d1 = dirty[1]
+        val d2 = dirty[2]
+        val d3 = dirty[3]
+        val covered =
+            layers.any { layer ->
+                val store = layer.store ?: return@any false
+                synchronized(store) { store.ptr != 0L && store.opaque } &&
+                    layer.x <= d0 &&
+                    layer.y <= d1 &&
+                    layer.x + layer.width >= d2 &&
+                    layer.y + layer.height >= d3
+            }
+        if (covered) {
+            Native.windowClip(native, dirty)
+        } else {
+            Native.windowClear(native, dirty, background)
+        }
         for (layer in layers) {
             val store = layer.store ?: continue
             synchronized(store) {

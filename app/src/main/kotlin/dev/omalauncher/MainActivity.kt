@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.derivedStateOf
 import android.util.Log
+import android.view.Display
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -131,7 +132,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         away = false
-        if (runtime.wm.focused == null || runtime.wm.focused !== runtime.desktop.window) runtime.wm.focus(null)
+        val focused = runtime.wm.focused
+        if (focused == null || (focused !== runtime.desktop.window && focused.displayId == Display.DEFAULT_DISPLAY)) {
+            runtime.wm.focus(null)
+        }
         runtime.keyboard.imagePicker = imagePicker
         asks.resumed(runtime)
         removeStaleWindowTasks()

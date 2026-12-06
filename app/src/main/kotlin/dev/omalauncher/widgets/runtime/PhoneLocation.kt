@@ -39,7 +39,9 @@ import dev.omalauncher.system.hasPermission
 class PhoneLocation(
     private val context: Context,
 ) {
-    private val manager = context.getSystemService(LocationManager::class.java)
+    private val manager =
+        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) context.createAttributionContext("location") else context)
+            .getSystemService(LocationManager::class.java)
 
     var ask: ((granted: (Boolean) -> Unit) -> Unit)? = null
 

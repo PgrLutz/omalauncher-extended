@@ -144,6 +144,7 @@ class Surface(
     val children = ArrayList<Subsurface>()
 
     private var enteredOutput = false
+    private var activeExternal = false
 
     override fun request(
         opcode: Int,
@@ -198,7 +199,9 @@ class Surface(
         children.forEach { it.applyPosition() }
         if (!enteredOutput) {
             enteredOutput = true
-            client.server.outputsOf(client).forEach { send(event(0).obj(it.id)) }
+            val external = client.server.toplevelOf(this)?.let { it.displayId != 0 } ?: false
+            activeExternal = external
+            client.server.outputsOf(client, external).forEach { send(event(0).obj(it.id)) }
         }
         role?.onCommit()
         client.server.surfaceCommitted(this)
@@ -208,7 +211,7 @@ class Surface(
         buffer: ShmBuffer,
         full: Boolean,
     ) {
-        val opaque = buffer.format == 1
+        val opaque = ShmResource.isOpaqueFormat(buffer.format)
         val current = store
         val fresh = current == null || current.width != buffer.width || current.height != buffer.height || current.opaque != opaque
         val target = if (fresh) PixelStore(buffer.width, buffer.height, opaque) else current!!
@@ -254,6 +257,19 @@ class Surface(
         old?.free()
     }
 
+    fun updateOutput(external: Boolean) {
+        if (destroyed) return
+        if (!enteredOutput || activeExternal != external) {
+            if (enteredOutput) {
+                client.server.outputsOf(client, activeExternal).forEach { send(event(1).obj(it.id)) }
+            }
+            enteredOutput = true
+            activeExternal = external
+            client.server.outputsOf(client, external).forEach { send(event(0).obj(it.id)) }
+        }
+        children.forEach { it.surface.updateOutput(external) }
+    }
+
     fun flushFrames(timeMs: Int) {
         frames.forEach { cb ->
             client.send(Event(cb, 0).uint(timeMs))
@@ -287,8 +303,10 @@ class ShmResource(
     override val iface = "wl_shm"
 
     init {
-        send(event(0).uint(0)) // argb8888
-        send(event(0).uint(1)) // xrgb8888
+        send(event(0).uint(FORMAT_ARGB8888)) // argb8888
+        send(event(0).uint(FORMAT_XRGB8888)) // xrgb8888
+        send(event(0).uint(FORMAT_ABGR8888))
+        send(event(0).uint(FORMAT_XBGR8888))
     }
 
     override fun request(
@@ -317,6 +335,18 @@ class ShmResource(
         const val INVALID_FORMAT = 0
         const val INVALID_STRIDE = 1
         const val INVALID_FD = 2
+        const val FORMAT_ARGB8888 = 0
+        const val FORMAT_XRGB8888 = 1
+        const val FORMAT_ABGR8888 = 0x34324241
+        const val FORMAT_XBGR8888 = 0x34324258
+
+        fun isSupportedFormat(format: Int) =
+            format == FORMAT_ARGB8888 ||
+                format == FORMAT_XRGB8888 ||
+                format == FORMAT_ABGR8888 ||
+                format == FORMAT_XBGR8888
+
+        fun isOpaqueFormat(format: Int) = format == FORMAT_XRGB8888 || format == FORMAT_XBGR8888
     }
 }
 
@@ -350,7 +380,7 @@ class ShmPool(
                 val height = args.int()
                 val stride = args.int()
                 val format = args.uint()
-                if (format != 0 && format != 1) return client.postError(id, ShmResource.INVALID_FORMAT, "unsupported format $format")
+                if (!ShmResource.isSupportedFormat(format)) return client.postError(id, ShmResource.INVALID_FORMAT, "unsupported format $format")
                 if (width <= 0 || height <= 0 || stride < width.toLong() * 4 || offset < 0 || offset.toLong() + stride.toLong() * height > size) {
                     return client.postError(id, ShmResource.INVALID_STRIDE, "invalid buffer ${width}x$height stride $stride offset $offset")
                 }

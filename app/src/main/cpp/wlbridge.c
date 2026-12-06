@@ -13,8 +13,15 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 #define TAG "wlbridge"
+#define WL_FMT_ARGB8888 0u
+#define WL_FMT_XRGB8888 1u
+#define WL_FMT_ABGR8888 0x34324241u
+#define WL_FMT_XBGR8888 0x34324258u
 #define MAX_FDS 28
 #define FN(name) Java_dev_omalauncher_wayland_Native_##name
 
@@ -174,10 +181,76 @@ JNIEXPORT void JNICALL FN(storeFree)(JNIEnv *env, jclass cls, jlong ptr) {
 // wl_shm ARGB8888 / XRGB8888 is 0xAARRGGBB, bytes B,G,R,A in memory; the store wants bytes R,G,B,A (0xAABBGGRR).
 static inline uint32_t swizzle_row(uint32_t *restrict d, const uint32_t *restrict s, int n, uint32_t alpha) {
     uint32_t all = 0xff000000u;
-    for (int x = 0; x < n; x++) {
+    int x = 0;
+#if defined(__aarch64__)
+    static const uint8_t swizzle_idx[16] = {2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15};
+    uint8x16_t v_idx = vld1q_u8(swizzle_idx);
+    uint32x4_t v_alpha = vdupq_n_u32(alpha);
+    uint32x4_t v_all = vdupq_n_u32(0xff000000u);
+    for (; x + 16 <= n; x += 16) {
+        uint8x16_t b0 = vld1q_u8((const uint8_t *) (s + x));
+        uint8x16_t b1 = vld1q_u8((const uint8_t *) (s + x + 4));
+        uint8x16_t b2 = vld1q_u8((const uint8_t *) (s + x + 8));
+        uint8x16_t b3 = vld1q_u8((const uint8_t *) (s + x + 12));
+        uint32x4_t p0 = vorrq_u32(vreinterpretq_u32_u8(vqtbl1q_u8(b0, v_idx)), v_alpha);
+        uint32x4_t p1 = vorrq_u32(vreinterpretq_u32_u8(vqtbl1q_u8(b1, v_idx)), v_alpha);
+        uint32x4_t p2 = vorrq_u32(vreinterpretq_u32_u8(vqtbl1q_u8(b2, v_idx)), v_alpha);
+        uint32x4_t p3 = vorrq_u32(vreinterpretq_u32_u8(vqtbl1q_u8(b3, v_idx)), v_alpha);
+        v_all = vandq_u32(v_all, vandq_u32(vandq_u32(p0, p1), vandq_u32(p2, p3)));
+        vst1q_u32(d + x, p0);
+        vst1q_u32(d + x + 4, p1);
+        vst1q_u32(d + x + 8, p2);
+        vst1q_u32(d + x + 12, p3);
+    }
+    all &= vgetq_lane_u32(v_all, 0) & vgetq_lane_u32(v_all, 1) & vgetq_lane_u32(v_all, 2) & vgetq_lane_u32(v_all, 3);
+#endif
+    for (; x < n; x++) {
         uint32_t p = s[x] | alpha;
         all &= p;
         d[x] = (p & 0xff00ff00u) | ((p & 0xffu) << 16) | ((p >> 16) & 0xffu);
+    }
+    return all & 0xff000000u;
+}
+
+static inline uint32_t copy_native_row(uint32_t *restrict d, const uint32_t *restrict s, int n, uint32_t alpha) {
+    if (alpha == 0xff000000u) {
+        int x = 0;
+#if defined(__aarch64__)
+        uint32x4_t v_alpha = vdupq_n_u32(alpha);
+        for (; x + 16 <= n; x += 16) {
+            uint32x4_t p0 = vorrq_u32(vreinterpretq_u32_u8(vld1q_u8((const uint8_t *) (s + x))), v_alpha);
+            uint32x4_t p1 = vorrq_u32(vreinterpretq_u32_u8(vld1q_u8((const uint8_t *) (s + x + 4))), v_alpha);
+            uint32x4_t p2 = vorrq_u32(vreinterpretq_u32_u8(vld1q_u8((const uint8_t *) (s + x + 8))), v_alpha);
+            uint32x4_t p3 = vorrq_u32(vreinterpretq_u32_u8(vld1q_u8((const uint8_t *) (s + x + 12))), v_alpha);
+            vst1q_u32(d + x, p0);
+            vst1q_u32(d + x + 4, p1);
+            vst1q_u32(d + x + 8, p2);
+            vst1q_u32(d + x + 12, p3);
+        }
+#endif
+        for (; x < n; x++) d[x] = s[x] | alpha;
+        return 0xff000000u;
+    }
+    uint32_t all = 0xff000000u;
+    int x = 0;
+#if defined(__aarch64__)
+    uint32x4_t v_all = vdupq_n_u32(0xff000000u);
+    for (; x + 16 <= n; x += 16) {
+        uint32x4_t p0 = vreinterpretq_u32_u8(vld1q_u8((const uint8_t *) (s + x)));
+        uint32x4_t p1 = vreinterpretq_u32_u8(vld1q_u8((const uint8_t *) (s + x + 4)));
+        uint32x4_t p2 = vreinterpretq_u32_u8(vld1q_u8((const uint8_t *) (s + x + 8)));
+        uint32x4_t p3 = vreinterpretq_u32_u8(vld1q_u8((const uint8_t *) (s + x + 12)));
+        v_all = vandq_u32(v_all, vandq_u32(vandq_u32(p0, p1), vandq_u32(p2, p3)));
+        vst1q_u32(d + x, p0);
+        vst1q_u32(d + x + 4, p1);
+        vst1q_u32(d + x + 8, p2);
+        vst1q_u32(d + x + 12, p3);
+    }
+    all &= vgetq_lane_u32(v_all, 0) & vgetq_lane_u32(v_all, 1) & vgetq_lane_u32(v_all, 2) & vgetq_lane_u32(v_all, 3);
+#endif
+    if (x < n) {
+        memcpy(d + x, s + x, (size_t) (n - x) * 4);
+        for (; x < n; x++) all &= s[x];
     }
     return all & 0xff000000u;
 }
@@ -189,7 +262,9 @@ JNIEXPORT jint JNICALL FN(storeCopy)(JNIEnv *env, jclass cls, jlong shm, jint of
     Store *st = (Store *) (intptr_t) store;
     jint *rects = (*env)->GetIntArrayElements(env, jrects, NULL);
     const uint8_t *src = (const uint8_t *) (intptr_t) shm + offset;
-    uint32_t alpha = format == 1 ? 0xff000000u : 0;
+    uint32_t ufmt = (uint32_t) format;
+    int native_fmt = ufmt == WL_FMT_ABGR8888 || ufmt == WL_FMT_XBGR8888;
+    uint32_t alpha = (ufmt == WL_FMT_XRGB8888 || ufmt == WL_FMT_XBGR8888) ? 0xff000000u : 0;
     sigjmp_buf jmp;
     int result = 0;
     if (sigsetjmp(jmp, 1) == 0) {
@@ -201,7 +276,8 @@ JNIEXPORT jint JNICALL FN(storeCopy)(JNIEnv *env, jclass cls, jlong shm, jint of
             uint32_t all = 0xff000000u;
             for (int y = y0; y < y1; y++) {
                 const uint32_t *s = (const uint32_t *) (src + (size_t) y * stride) + x0;
-                all &= swizzle_row(st->px + (size_t) y * st->width + x0, s, x1 - x0, alpha);
+                uint32_t *d = st->px + (size_t) y * st->width + x0;
+                all &= native_fmt ? copy_native_row(d, s, x1 - x0, alpha) : swizzle_row(d, s, x1 - x0, alpha);
             }
             if (all != 0xff000000u) {
                 st->translucent = 1;
@@ -278,6 +354,14 @@ JNIEXPORT jlong JNICALL FN(windowCanary)(JNIEnv *env, jclass cls, jlong ptr) {
         for (int i = 0; i < 4; i++) h = (h ^ row[b->width * (2 * i + 1) / 8]) * 0x100000001b3ull;
     }
     return (jlong) h;
+}
+
+JNIEXPORT void JNICALL FN(windowClip)(JNIEnv *env, jclass cls, jlong ptr, jintArray jrect) {
+    Window *win = (Window *) (intptr_t) ptr;
+    if (!win->locked) return;
+    jint d[4];
+    (*env)->GetIntArrayRegion(env, jrect, 0, 4, d);
+    win->dirty = (ARect) {.left = max_i(d[0], 0), .top = max_i(d[1], 0), .right = min_i(d[2], win->buf.width), .bottom = min_i(d[3], win->buf.height)};
 }
 
 // Blits are clipped to rect (left, top, right, bottom). background is 0xAARRGGBB, whose alpha only a translucent

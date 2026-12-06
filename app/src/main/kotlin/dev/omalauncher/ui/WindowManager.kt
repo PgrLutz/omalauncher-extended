@@ -92,10 +92,15 @@ class WindowManager : WindowManagerHooks {
         width: Int,
         height: Int,
         displayScale: Int = 0,
+        displayId: Int = 0,
     ) {
         window.displayScale = displayScale
+        window.displayId = displayId
         sizes[window] = width to height
-        synchronized(server) { configure(window) }
+        synchronized(server) {
+            window.surface.updateOutput(displayId != 0)
+            configure(window)
+        }
     }
 
     fun close(window: XdgToplevel) = synchronized(server) { window.close() }

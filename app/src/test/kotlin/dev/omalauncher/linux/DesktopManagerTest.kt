@@ -81,4 +81,13 @@ class DesktopManagerTest {
         assertTrue(mako.contains("background-color=#111c18ee"))
         assertTrue(mako.contains("border-color=#509475"))
     }
+
+    @Test
+    fun modeNormalizationAndPresetsWork() {
+        assertEquals(DesktopManager.MODE_SWAY, DesktopManager.normalizeMode(null))
+        assertEquals(DesktopManager.MODE_SWAY, DesktopManager.normalizeMode("invalid"))
+        assertEquals(DesktopManager.MODE_WINDOWED_SWAY, DesktopManager.normalizeMode("  WINDOWED-SWAY "))
+        assertEquals(DesktopManager.MODE_HYBRID, DesktopManager.normalizeMode("hybrid"))
+        assertEquals(listOf("sway", "windowed-sway", "hybrid"), DesktopManager.MODES)
+    }
 }

@@ -303,10 +303,34 @@ if [ -z "$CHROOT_BIN" ] || [ ! -x "$CHROOT_BIN" ]; then
   exit 127
 fi
 
+USER_NAME="root"
+if [ "${OMALAUNCHER_DROP_UID:-0}" = "1" ] && [ "${APP_GID:-0}" -gt 0 ] 2>/dev/null && [ -x "$ROOTFS/usr/bin/setpriv" ]; then
+  USER_NAME="oma"
+  if ! grep -q ":x:${APP_GID}:" "$ROOTFS/etc/passwd" 2>/dev/null; then
+    printf 'oma:x:%s:%s::/root:/bin/bash\n' "$APP_GID" "$APP_GID" >>"$ROOTFS/etc/passwd" 2>/dev/null || true
+  fi
+  if ! grep -q "^oma:" "$ROOTFS/etc/group" 2>/dev/null; then
+    printf 'oma:x:%s:\n' "$APP_GID" >>"$ROOTFS/etc/group" 2>/dev/null || true
+  fi
+  if ! grep -q ":3003:" "$ROOTFS/etc/group" 2>/dev/null; then
+    printf 'aid_inet:x:3003:\n' >>"$ROOTFS/etc/group" 2>/dev/null || true
+  fi
+  if ! grep -q ":1023:" "$ROOTFS/etc/group" 2>/dev/null; then
+    printf 'aid_media_rw:x:1023:\n' >>"$ROOTFS/etc/group" 2>/dev/null || true
+  fi
+  if [ ! -e "$ROOTFS/dev/.omalauncher-uid-fixed" ]; then
+    for rel in .mozilla .config/chromium .config/google-chrome .config/Code .cache/mozilla .cache/chromium; do
+      target="$ROOTFS/root/$rel"
+      [ -e "$target" ] && find "$target" -user 0 -exec chown -h "$APP_GID:$APP_GID" {} + 2>/dev/null || true
+    done
+    : >"$ROOTFS/dev/.omalauncher-uid-fixed" 2>/dev/null || true
+  fi
+fi
+
 umask 0002
 set -- \
   HOME="/root" \
-  USER="root" \
+  USER="$USER_NAME" \
   LANG="C.UTF-8" \
   TZ="${OMALAUNCHER_TZ:-UTC}" \
   TERM="xterm-256color" \
@@ -347,6 +371,12 @@ fi
 TARGET_CTX=""
 if [ -r "$ROOTFS/dev/.omalauncher-ctx" ]; then
   read -r TARGET_CTX <"$ROOTFS/dev/.omalauncher-ctx" 2>/dev/null || true
+fi
+if [ "$USER_NAME" = "oma" ]; then
+  if [ -n "$TARGET_CTX" ] && [ -x /system/bin/runcon ]; then
+    exec /system/bin/runcon "$TARGET_CTX" "$CHROOT_BIN" "$ROOTFS" /usr/bin/env -i "$@" /usr/bin/setpriv --reuid="$APP_GID" --regid="$APP_GID" --groups="$APP_GID,3003,1023" /bin/sh -c 'cd /root && exec /bin/sh -c "$1"' _ "$GUEST_SCRIPT"
+  fi
+  exec "$CHROOT_BIN" "$ROOTFS" /usr/bin/env -i "$@" /usr/bin/setpriv --reuid="$APP_GID" --regid="$APP_GID" --groups="$APP_GID,3003,1023" /bin/sh -c 'cd /root && exec /bin/sh -c "$1"' _ "$GUEST_SCRIPT"
 fi
 if [ -n "$TARGET_CTX" ] && [ -x /system/bin/runcon ]; then
   exec /system/bin/runcon "$TARGET_CTX" "$CHROOT_BIN" "$ROOTFS" /usr/bin/env -i "$@" /bin/sh -c 'cd /root && exec /bin/sh -c "$1"' _ "$GUEST_SCRIPT"

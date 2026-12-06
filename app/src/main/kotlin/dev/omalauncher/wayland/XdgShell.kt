@@ -49,6 +49,7 @@ class XdgPositioner(
     var gravity = 0
     var offsetX = 0
     var offsetY = 0
+    var constraintAdjustment = 0
 
     override fun request(
         opcode: Int,
@@ -63,7 +64,7 @@ class XdgPositioner(
             2 -> anchorRect = Geometry(args.int(), args.int(), args.int(), args.int())
             3 -> anchor = args.uint()
             4 -> gravity = args.uint()
-            5 -> Unit // constraint adjustment
+            5 -> constraintAdjustment = args.uint() // constraint adjustment
             6 -> {
                 offsetX = args.int()
                 offsetY = args.int()
@@ -71,34 +72,186 @@ class XdgPositioner(
         }
     }
 
-    fun position(): Geometry {
-        val r = anchorRect
-        val ax =
-            when (anchor) {
-                3, 5, 6 -> r.x
-                4, 7, 8 -> r.x + r.width
-                else -> r.x + r.width / 2
-            }
-        val ay =
-            when (anchor) {
-                1, 5, 7 -> r.y
-                2, 6, 8 -> r.y + r.height
-                else -> r.y + r.height / 2
-            }
-        val x =
-            when (gravity) {
-                3, 5, 6 -> ax - width
-                4, 7, 8 -> ax
-                else -> ax - width / 2
-            }
-        val y =
-            when (gravity) {
-                1, 5, 7 -> ay - height
-                2, 6, 8 -> ay
-                else -> ay - height / 2
-            }
-        return Geometry(x + offsetX, y + offsetY, width, height)
+    fun position(): Geometry = computePopupGeometry(anchorRect, anchor, gravity, width, height, offsetX, offsetY)
+
+    fun constrainedPosition(
+        boundsWidth: Int,
+        boundsHeight: Int,
+        parentX: Int = 0,
+        parentY: Int = 0,
+    ): Geometry =
+        constrainPopupGeometry(
+            anchorRect = anchorRect,
+            anchor = anchor,
+            gravity = gravity,
+            width = width,
+            height = height,
+            offsetX = offsetX,
+            offsetY = offsetY,
+            constraintAdjustment = constraintAdjustment,
+            boundsWidth = boundsWidth,
+            boundsHeight = boundsHeight,
+            parentX = parentX,
+            parentY = parentY,
+        )
+
+    companion object {
+        const val SLIDE_X = 1
+        const val SLIDE_Y = 2
+        const val FLIP_X = 4
+        const val FLIP_Y = 8
+        const val RESIZE_X = 16
+        const val RESIZE_Y = 32
     }
+}
+
+private fun flipPopupEdgeX(edge: Int) =
+    when (edge) {
+        3 -> 4
+        4 -> 3
+        5 -> 7
+        7 -> 5
+        6 -> 8
+        8 -> 6
+        else -> edge
+    }
+
+private fun flipPopupEdgeY(edge: Int) =
+    when (edge) {
+        1 -> 2
+        2 -> 1
+        5 -> 6
+        6 -> 5
+        7 -> 8
+        8 -> 7
+        else -> edge
+    }
+
+private fun computePopupGeometry(
+    anchorRect: Geometry,
+    anchor: Int,
+    gravity: Int,
+    width: Int,
+    height: Int,
+    offsetX: Int,
+    offsetY: Int,
+): Geometry {
+    val ax =
+        when (anchor) {
+            3, 5, 6 -> anchorRect.x
+            4, 7, 8 -> anchorRect.x + anchorRect.width
+            else -> anchorRect.x + anchorRect.width / 2
+        }
+    val ay =
+        when (anchor) {
+            1, 5, 7 -> anchorRect.y
+            2, 6, 8 -> anchorRect.y + anchorRect.height
+            else -> anchorRect.y + anchorRect.height / 2
+        }
+    val x =
+        when (gravity) {
+            3, 5, 6 -> ax - width
+            4, 7, 8 -> ax
+            else -> ax - width / 2
+        }
+    val y =
+        when (gravity) {
+            1, 5, 7 -> ay - height
+            2, 6, 8 -> ay
+            else -> ay - height / 2
+        }
+    return Geometry(x + offsetX, y + offsetY, width, height)
+}
+
+internal fun constrainPopupGeometry(
+    anchorRect: Geometry,
+    anchor: Int,
+    gravity: Int,
+    width: Int,
+    height: Int,
+    offsetX: Int,
+    offsetY: Int,
+    constraintAdjustment: Int,
+    boundsWidth: Int,
+    boundsHeight: Int,
+    parentX: Int = 0,
+    parentY: Int = 0,
+): Geometry {
+    val base = computePopupGeometry(anchorRect, anchor, gravity, width, height, offsetX, offsetY)
+    if (boundsWidth <= 0 || boundsHeight <= 0 || constraintAdjustment == 0) return base
+    var x = base.x + parentX
+    var y = base.y + parentY
+    var w = base.width.coerceAtLeast(1)
+    var h = base.height.coerceAtLeast(1)
+    if ((constraintAdjustment and XdgPositioner.FLIP_X) != 0 && (x < 0 || x + w > boundsWidth)) {
+        val fx =
+            computePopupGeometry(
+                anchorRect,
+                flipPopupEdgeX(anchor),
+                flipPopupEdgeX(gravity),
+                width,
+                height,
+                -offsetX,
+                offsetY,
+            ).x + parentX
+        if (fx >= 0 && fx + w <= boundsWidth) x = fx
+    }
+    if ((constraintAdjustment and XdgPositioner.FLIP_Y) != 0 && (y < 0 || y + h > boundsHeight)) {
+        val fy =
+            computePopupGeometry(
+                anchorRect,
+                flipPopupEdgeY(anchor),
+                flipPopupEdgeY(gravity),
+                width,
+                height,
+                offsetX,
+                -offsetY,
+            ).y + parentY
+        if (fy >= 0 && fy + h <= boundsHeight) y = fy
+    }
+    if ((constraintAdjustment and XdgPositioner.SLIDE_X) != 0 && (x < 0 || x + w > boundsWidth)) {
+        x = x.coerceIn(0, (boundsWidth - w).coerceAtLeast(0))
+    }
+    if ((constraintAdjustment and XdgPositioner.SLIDE_Y) != 0 && (y < 0 || y + h > boundsHeight)) {
+        y = y.coerceIn(0, (boundsHeight - h).coerceAtLeast(0))
+    }
+    if ((constraintAdjustment and XdgPositioner.RESIZE_X) != 0) {
+        if (x < 0) {
+            w = (w + x).coerceAtLeast(1)
+            x = 0
+        }
+        if (x + w > boundsWidth) w = (boundsWidth - x).coerceAtLeast(1)
+    }
+    if ((constraintAdjustment and XdgPositioner.RESIZE_Y) != 0) {
+        if (y < 0) {
+            h = (h + y).coerceAtLeast(1)
+            y = 0
+        }
+        if (y + h > boundsHeight) h = (boundsHeight - y).coerceAtLeast(1)
+    }
+    return Geometry(x - parentX, y - parentY, w, h)
+}
+
+internal fun constrainPopupForParent(
+    parent: XdgSurface?,
+    positioner: XdgPositioner,
+): Geometry {
+    var cur = parent ?: return positioner.position()
+    var px = 0
+    var py = 0
+    var hops = 0
+    while (hops++ < MAX_NESTING) {
+        val toplevel = cur.toplevel
+        if (toplevel != null) {
+            val (tw, th) = toplevel.effectiveSize()
+            return positioner.constrainedPosition(tw, th, px, py)
+        }
+        val popup = cur.popup ?: return positioner.position()
+        px += popup.position.x
+        py += popup.position.y
+        cur = popup.parent ?: return positioner.position()
+    }
+    return positioner.position()
 }
 
 class XdgSurface(
@@ -138,7 +291,7 @@ class XdgSurface(
                 val newId = args.newId()
                 val parent = client.get<XdgSurface>(args.obj())
                 val positioner = client.get<XdgPositioner>(args.obj()) ?: return
-                popup = client.register(XdgPopup(client, newId, version, this, parent, positioner.position()))
+                popup = client.register(XdgPopup(client, newId, version, this, parent, constrainPopupForParent(parent, positioner)))
             }
             3 -> pendingGeometry = Geometry(args.int(), args.int(), args.int(), args.int())
             4 -> Unit // ack_configure
@@ -197,7 +350,16 @@ class XdgToplevel(
     @Volatile
     var displayScale = 0
 
+    @Volatile
+    var displayId = 0
+
     val surface get() = xdg.surface
+
+    fun effectiveSize(): Pair<Int, Int> {
+        val g = xdg.effectiveGeometry
+        if (g.width > 0 && g.height > 0) return g.width to g.height
+        return configuredWidth.coerceAtLeast(0) to configuredHeight.coerceAtLeast(0)
+    }
 
     override fun request(
         opcode: Int,
@@ -268,7 +430,7 @@ class XdgPopup(
             2 -> {
                 val positioner = client.get<XdgPositioner>(args.obj()) ?: return
                 val token = args.uint()
-                position = positioner.position()
+                position = constrainPopupForParent(parent, positioner)
                 send(event(2).uint(token))
                 configure()
             }

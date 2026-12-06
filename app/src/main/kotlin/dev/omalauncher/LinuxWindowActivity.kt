@@ -381,9 +381,10 @@ private class WindowSurfaceView(
         if (surfaceWidth == 0) return
         val h = if (visibleHeight in 1..surfaceHeight) visibleHeight else surfaceHeight
         renderer.visibleHeight = h
-        val external = display?.displayId?.let { it != Display.DEFAULT_DISPLAY } == true
+        val displayId = display?.displayId ?: Display.DEFAULT_DISPLAY
+        val external = displayId != Display.DEFAULT_DISPLAY
         val scale = if (external) runtime.desktop.scaleFor(surfaceWidth, h) else 0
-        runtime.wm.applyAppLayout(window, surfaceWidth, h, scale)
+        runtime.wm.applyAppLayout(window, surfaceWidth, h, scale, displayId)
     }
 
     init {

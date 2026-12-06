@@ -245,7 +245,10 @@ class Proot(
         }
     }
 
-    internal fun ksuCommand(script: String): List<String> {
+    internal fun ksuCommand(
+        script: String,
+        dropUid: Boolean = false,
+    ): List<String> {
         if (!chrootScript.isFile) installChrootScript()
         val rootPath = runCatching { rootfs.canonicalPath }.getOrDefault(rootfs.absolutePath)
         val tmpPath = runCatching { tmpDir.canonicalPath }.getOrDefault(tmpDir.absolutePath)
@@ -264,6 +267,7 @@ class Proot(
                 "OMALAUNCHER_DBUS=${shellQuote(SessionBus.ADDRESS)}",
                 "OMALAUNCHER_WAYLAND=${shellQuote(waylandSocket.name)}",
                 "OMALAUNCHER_GRAPHICS_ENV=${shellQuote(graphicsEnv.joinToString("\n"))}",
+                "OMALAUNCHER_DROP_UID=${if (dropUid) "1" else "0"}",
             ).joinToString(" ")
         val inner =
             "export $envPrefix; exec /system/bin/sh ${shellQuote(chrootScript.absolutePath)} " +
@@ -313,8 +317,9 @@ class Proot(
         script: String,
         keepChildren: Boolean,
         useKsu: Boolean,
+        dropUid: Boolean,
     ): List<String> {
-        if (useKsu) return ksuCommand(script)
+        if (useKsu) return ksuCommand(script, dropUid)
         return listOf(File(nativeDir, "libproot.so").path) +
             (if (keepChildren) emptyList() else listOf("--kill-on-exit")) +
             listOf("--link2symlink", "-0", "-r", rootfs.path) +
@@ -390,10 +395,11 @@ class Proot(
         script: String,
         keepChildren: Boolean = false,
         forceProot: Boolean = false,
+        dropUid: Boolean = false,
     ): ProcessBuilder {
         if (stopped) throw java.io.IOException("Linux is stopped")
         val useKsu = !forceProot && ksuActive && chrootScript.isFile
-        return ProcessBuilder(command(script, keepChildren, useKsu)).apply {
+        return ProcessBuilder(command(script, keepChildren, useKsu, dropUid)).apply {
             environment().apply {
                 clear()
                 if (useKsu) {

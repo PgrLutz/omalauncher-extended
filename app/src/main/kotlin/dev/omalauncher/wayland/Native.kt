@@ -44,6 +44,8 @@ object Native {
 
     @JvmStatic external fun windowCanary(window: Long): Long
 
+    @JvmStatic external fun windowClip(window: Long, rect: IntArray)
+
     @JvmStatic external fun windowClear(window: Long, rect: IntArray, background: Int)
 
     @JvmStatic external fun windowBlit(window: Long, store: Long, x: Int, y: Int, width: Int, height: Int, opaque: Boolean)

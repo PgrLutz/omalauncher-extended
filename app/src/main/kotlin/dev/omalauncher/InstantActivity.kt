@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.KeyEvent
 import android.window.SplashScreen
 import androidx.activity.ComponentActivity
@@ -134,8 +135,19 @@ abstract class InstantActivity : ComponentActivity() {
         fun startInstantly(
             context: Context,
             intent: Intent,
+            displayId: Int = Display.DEFAULT_DISPLAY,
         ) {
-            val options = if (Build.VERSION.SDK_INT >= 33) ActivityOptions.makeBasic().setSplashScreenStyle(SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR).toBundle() else null
+            val needsSplash = Build.VERSION.SDK_INT >= 33
+            val needsDisplay = displayId != Display.DEFAULT_DISPLAY
+            val options =
+                if (needsSplash || needsDisplay) {
+                    ActivityOptions.makeBasic().apply {
+                        if (needsSplash) setSplashScreenStyle(SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR)
+                        if (needsDisplay) setLaunchDisplayId(displayId)
+                    }.toBundle()
+                } else {
+                    null
+                }
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION), options)
         }
     }

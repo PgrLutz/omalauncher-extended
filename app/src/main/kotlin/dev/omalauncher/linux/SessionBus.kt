@@ -41,9 +41,10 @@ class SessionBus(
         while (true) {
             synchronized(runLock) { while (!running) runLock.wait() }
             val started = SystemClock.elapsedRealtime()
+            val reap = reapDaemonPrefix("dbus-daemon", listOf("${Proot.GUEST_RUNTIME_DIR}/bus"))
             val code =
                 runCatching {
-                    proot.run("exec dbus-daemon --session --address=$ADDRESS --nofork --nopidfile") { Log.i(TAG, "[dbus-daemon] $it") }
+                    proot.run("${reap}exec dbus-daemon --session --address=$ADDRESS --nofork --nopidfile") { Log.i(TAG, "[dbus-daemon] $it") }
                 }.getOrElse { -1 }
             if (SystemClock.elapsedRealtime() - started > MAX_BACKOFF_MS) backoff = 1000L
             Log.w(TAG, "dbus-daemon exited $code; restarting in ${backoff / 1000} s")

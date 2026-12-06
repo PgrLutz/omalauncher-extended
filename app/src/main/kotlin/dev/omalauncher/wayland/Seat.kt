@@ -4,6 +4,7 @@ class OutputResource(
     client: Client,
     id: Int,
     version: Int,
+    val external: Boolean = false,
 ) : Resource(client, id, version) {
     override val iface = "wl_output"
 
@@ -12,7 +13,7 @@ class OutputResource(
     }
 
     fun sendState() {
-        val o = client.server.output
+        val o = if (external) client.server.externalOutput else client.server.output
         send(
             event(0)
                 .int(0)
@@ -21,7 +22,7 @@ class OutputResource(
                 .int(o.physicalHeightMm)
                 .int(0)
                 .string("Android")
-                .string("Display")
+                .string(o.name)
                 .int(0),
         )
         send(event(1).uint(3).int(o.widthPx).int(o.heightPx).int(60000)) // current | preferred

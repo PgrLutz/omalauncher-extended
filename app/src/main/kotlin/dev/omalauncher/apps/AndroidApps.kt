@@ -1,5 +1,6 @@
 package dev.omalauncher.apps
 
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -25,6 +26,7 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import android.util.Log
+import android.view.Display
 import androidx.annotation.WorkerThread
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -318,25 +320,36 @@ class AndroidAppCatalog(
     }
 
     /** The system may ask for the work PIN before it turns work apps back on. */
-    fun open(app: AndroidApp) = open(app.component, app.user)
+    fun open(
+        app: AndroidApp,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+    ) = open(app.component, app.user, displayId)
 
     fun open(
         component: ComponentName,
         profile: Long?,
+        displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
         val user = userOf(profile)
         if (user == null) {
             Log.w(TAG, "cannot open $component: its profile $profile is gone")
             return
         }
-        open(component, user)
+        open(component, user, displayId)
     }
 
     private fun open(
         component: ComponentName,
         user: UserHandle,
+        displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
         if (resume(user)) return
+        val options =
+            if (displayId != Display.DEFAULT_DISPLAY) {
+                ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+            } else {
+                null
+            }
         runCatching {
             if (user == Process.myUserHandle()) {
                 // As Launcher3 does for its own profile; only an intent can ask for no open-an-app animation.
@@ -345,9 +358,10 @@ class AndroidAppCatalog(
                         .addCategory(Intent.CATEGORY_LAUNCHER)
                         .setComponent(component)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                    options,
                 )
             } else {
-                launcherApps.startMainActivity(component, user, null, null)
+                launcherApps.startMainActivity(component, user, null, options)
             }
         }.onFailure { Log.w(TAG, "cannot open $component in $user", it) }
     }

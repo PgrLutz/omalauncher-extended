@@ -404,6 +404,33 @@ private fun DesktopRow(runtime: Runtime) {
                     val next = hzChoices[(idx + 1) % hzChoices.size]
                     desktop.setRefreshRate(next)
                 }
+                val mode = desktop.mode
+                val modeLabel =
+                    when (mode) {
+                        DesktopManager.MODE_WINDOWED_SWAY -> stringResource(R.string.linux_desktop_mode_windowed)
+                        DesktopManager.MODE_HYBRID -> stringResource(R.string.linux_desktop_mode_hybrid)
+                        else -> stringResource(R.string.linux_desktop_mode_sway)
+                    }
+                BracketAction(modeLabel, Palette.accent, Modifier.passesKeys()) {
+                    val idx = DesktopManager.MODES.indexOf(mode).coerceAtLeast(0)
+                    val next = DesktopManager.MODES[(idx + 1) % DesktopManager.MODES.size]
+                    desktop.setMode(next)
+                }
+                if (KernelSu.available()) {
+                    val maxTasks = runtime.style.style[Style.DESKTOP_MAX_TASKS]
+                    val maxLabel =
+                        if (maxTasks <= 0) {
+                            stringResource(R.string.linux_desktop_max_tasks_auto)
+                        } else {
+                            stringResource(R.string.linux_desktop_max_tasks_value, maxTasks)
+                        }
+                    BracketAction(maxLabel, Palette.accent, Modifier.passesKeys()) {
+                        val presets = DesktopManager.MAX_TASK_PRESETS
+                        val idx = presets.indexOf(maxTasks).coerceAtLeast(0)
+                        val next = presets[(idx + 1) % presets.size]
+                        desktop.setMaxTasks(next)
+                    }
+                }
             }
             BasicText(
                 stringResource(R.string.linux_desktop_hint),

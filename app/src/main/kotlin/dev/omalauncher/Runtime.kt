@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import android.view.Display
 import android.view.KeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -165,6 +166,7 @@ class Runtime(
             pacman = pacman,
             style = style,
             wm = wm,
+            server = server,
             isLinuxRunning = { linux },
             ensureThemeRendered = themes::ensureDesktopTheme,
             scope = scope,
@@ -291,7 +293,13 @@ class Runtime(
             // Recents shows the activity's manifest label, not the task description's: hence the aliases in the manifest.
             val window = wm.windowByHandle(handle)
             val name = window?.let { displayName(it.appId, it.title) }
-            openWindowTask(name, agentOf(window?.appId.orEmpty(), name), "omarchy://window/$handle")
+            val targetDisplay =
+                if (desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID) {
+                    desktop.externalDisplays.firstOrNull()?.id ?: Display.DEFAULT_DISPLAY
+                } else {
+                    Display.DEFAULT_DISPLAY
+                }
+            openWindowTask(name, agentOf(window?.appId.orEmpty(), name), "omarchy://window/$handle", targetDisplay)
         }
     }
 
@@ -299,6 +307,7 @@ class Runtime(
         name: String?,
         agent: Agent?,
         uri: String,
+        displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
         val activity =
             when (name) {
@@ -312,6 +321,7 @@ class Runtime(
                 .setClassName(context, "dev.omalauncher.$activity")
                 .setData(Uri.parse(uri))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
+            displayId,
         )
     }
 
@@ -711,6 +721,7 @@ class Runtime(
         command: String?,
         name: String,
         agent: Agent? = null,
+        displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
         if (!linux) {
             openSettings(SettingsPage.Linux)
@@ -719,7 +730,7 @@ class Runtime(
         if (builtInTerminal) {
             val runs = agent ?: AGENTS.firstOrNull { it.name == name }
             val window = terminalWindows.add(command, name, runs, terminalFont.sizeOf(command))
-            openWindowTask(name, runs, "omarchy://${TerminalWindows.HOST}/${window.id}")
+            openWindowTask(name, runs, "omarchy://${TerminalWindows.HOST}/${window.id}", displayId)
             return
         }
         val slug = if (agent == null || agent.name == name) name else "${agent.bin} $name"
@@ -841,14 +852,16 @@ class Runtime(
     fun launch(
         command: String,
         onExit: () -> Unit = {},
-    ) = start(command, keepChildren = false, onExit)
+    ) = start(command, keepChildren = false, forceProot = false, dropUid = false, onExit = onExit)
 
     /** Some apps' commands only start the app and exit. */
-    fun launchApp(command: String) = start(command, keepChildren = true) {}
+    fun launchApp(command: String) = start(command, keepChildren = true, forceProot = false, dropUid = true) {}
 
     private fun start(
         command: String,
         keepChildren: Boolean,
+        forceProot: Boolean,
+        dropUid: Boolean,
         onExit: () -> Unit,
     ) {
         if (!linux) {
@@ -863,7 +876,7 @@ class Runtime(
             val tail = ArrayDeque<String>()
             val code =
                 runCatching {
-                    proot.run("exec $command", keepChildren, forceProot = true) {
+                    proot.run("exec $command", keepChildren, forceProot = forceProot, dropUid = dropUid) {
                         lines++
                         if (tail.size >= 40) tail.removeFirst()
                         tail.addLast(it)

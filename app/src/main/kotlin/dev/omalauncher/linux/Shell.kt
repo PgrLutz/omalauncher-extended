@@ -109,13 +109,39 @@ class OutputTail(
     }
 }
 
+internal fun reapDaemonPrefix(
+    processName: String,
+    cleanupPaths: List<String>,
+): String {
+    val rmTargets = cleanupPaths.joinToString(" ") { shellQuote(it) }
+    return "reap_old() { " +
+        "for p in /proc/[0-9]*; do " +
+        "pid=\${p#/proc/}; [ \"\$pid\" = \"\$\$\" ] && continue; " +
+        "read -r c <\"\$p/comm\" 2>/dev/null || continue; " +
+        "[ \"\$c\" = \"$processName\" ] && kill -\$1 \"\$pid\" 2>/dev/null || true; " +
+        "done; }; " +
+        "reap_old TERM; " +
+        "i=0; while [ \"\$i\" -lt 15 ]; do " +
+        "alive=0; " +
+        "for p in /proc/[0-9]*; do " +
+        "pid=\${p#/proc/}; [ \"\$pid\" = \"\$\$\" ] && continue; " +
+        "read -r c <\"\$p/comm\" 2>/dev/null || continue; " +
+        "[ \"\$c\" = \"$processName\" ] && { alive=1; break; }; " +
+        "done; " +
+        "[ \"\$alive\" = \"0\" ] && break; i=\$((i + 1)); sleep 0.1; " +
+        "done; " +
+        "reap_old KILL; " +
+        (if (rmTargets.isNotEmpty()) "rm -f $rmTargets 2>/dev/null; " else "")
+}
+
 fun Proot.run(
     script: String,
     keepChildren: Boolean = false,
     forceProot: Boolean = false,
+    dropUid: Boolean = false,
     onLine: (String) -> Unit = {},
 ): Int {
-    val process = process(script, keepChildren, forceProot).start()
+    val process = process(script, keepChildren, forceProot, dropUid).start()
     process.inputStream.bufferedReader().use { forEachOutputLine(it, onLine) }
     return process.waitFor()
 }

@@ -1,5 +1,6 @@
 package dev.omalauncher.linux
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.Context
@@ -18,11 +19,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.omalauncher.DesktopActivity
 import dev.omalauncher.R
+import dev.omalauncher.SecondaryHomeActivity
 import dev.omalauncher.theme.Style
 import dev.omalauncher.theme.StyleStore
 import dev.omalauncher.ui.WindowManager
 import dev.omalauncher.upgrade.Managed
 import dev.omalauncher.upgrade.Policy
+import dev.omalauncher.wayland.OutputInfo
+import dev.omalauncher.wayland.WaylandServer
 import dev.omalauncher.wayland.XdgToplevel
 import dev.omalauncher.widgets.lang.Lst
 import dev.omalauncher.widgets.lang.Num
@@ -35,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.math.abs
@@ -63,6 +68,7 @@ class DesktopManager(
     private val pacman: Pacman,
     private val style: StyleStore,
     private val wm: WindowManager,
+    private val server: WaylandServer,
     private val isLinuxRunning: () -> Boolean,
     private val ensureThemeRendered: () -> Unit,
     private val scope: CoroutineScope,
@@ -114,6 +120,13 @@ class DesktopManager(
 
     var onCloseActivity: (() -> Unit)? = null
 
+    var onParkActivity: (() -> Unit)? = null
+
+    private var foregroundHost: Pair<Int, WeakReference<Activity>>? = null
+
+    val mode: String
+        get() = normalizeMode(style.style[Style.DESKTOP_MODE])
+
     private val listener =
         object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) {
@@ -121,7 +134,9 @@ class DesktopManager(
                 refreshDisplays()
                 val added = externalDisplays.firstOrNull { it.id == displayId && it.id !in previous } ?: return
                 Log.i(TAG, "external display connected: ${added.name} (${added.width}x${added.height} @ ${added.refreshRate}Hz)")
-                if (isLinuxRunning() && installed && style.style[Style.DESKTOP_AUTO_START] && !running) {
+                val maxTasks = style.style[Style.DESKTOP_MAX_TASKS]
+                if (maxTasks > 0) applyMaxTasksIfRoot(maxTasks)
+                if (isLinuxRunning() && installed && style.style[Style.DESKTOP_AUTO_START] && !running && mode != MODE_HYBRID) {
                     start(added.id)
                 }
             }
@@ -144,7 +159,41 @@ class DesktopManager(
         watching = true
         refreshDisplays()
         recheckInstalled()
+        val configuredMax = style.style[Style.DESKTOP_MAX_TASKS]
+        if (configuredMax > 0) applyMaxTasksIfRoot(configuredMax)
         displayManager.registerDisplayListener(listener, main)
+    }
+
+    fun registerForegroundHost(
+        displayId: Int,
+        activity: Activity,
+    ) {
+        foregroundHost = displayId to WeakReference(activity)
+    }
+
+    fun unregisterForegroundHost(activity: Activity) {
+        if (foregroundHost?.second?.get() === activity) foregroundHost = null
+    }
+
+    fun setMode(value: String) {
+        val normalized = normalizeMode(value)
+        style.update { it.with(Style.DESKTOP_MODE, normalized) }
+    }
+
+    fun setMaxTasks(limit: Int) {
+        val clamped = limit.coerceIn(0, 20)
+        style.update { it.with(Style.DESKTOP_MAX_TASKS, clamped) }
+        applyMaxTasksIfRoot(clamped)
+    }
+
+    private fun applyMaxTasksIfRoot(limit: Int = style.style[Style.DESKTOP_MAX_TASKS]) {
+        if (!KernelSu.available()) return
+        val value = if (limit > 0) limit.toString() else "\"\""
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                KernelSu.exec("setprop persist.wm.debug.desktop_max_task_limit $value", timeoutSeconds = 4)
+            }
+        }
     }
 
     fun refreshDisplays() {
@@ -176,6 +225,18 @@ class DesktopManager(
                     }
             }.getOrDefault(emptyList())
         externalDisplays = displays
+        displays.firstOrNull()?.let { d ->
+            server.updateExternalOutput(
+                OutputInfo(
+                    widthPx = d.width,
+                    heightPx = d.height,
+                    scale = scaleFor(d.width, d.height),
+                    physicalWidthMm = (d.width / 3.2f).roundToInt().coerceAtLeast(100),
+                    physicalHeightMm = (d.height / 3.2f).roundToInt().coerceAtLeast(100),
+                    name = d.name,
+                ),
+            )
+        }
     }
 
     fun recheckInstalled(): Boolean {
@@ -224,7 +285,7 @@ class DesktopManager(
         activeEffectiveScale = eff
         activeScale = host
         activeSwayScale = sway
-        window?.let { wm.applyAppLayout(it, w, h, host) }
+        window?.let { wm.applyAppLayout(it, w, h, host, activeDisplayId) }
         updateRefreshTarget(activeDisplayId)
         applySwayOutputLive(sway)
     }
@@ -259,13 +320,12 @@ class DesktopManager(
         }
     }
 
-    fun start(displayId: Int? = null): Boolean {
+    fun start(
+        displayId: Int? = null,
+        forceSway: Boolean = false,
+    ): Boolean {
         if (!isLinuxRunning()) {
             lastError = context.getString(R.string.linux_desktop_needs_linux)
-            return false
-        }
-        if (!recheckInstalled()) {
-            lastError = context.getString(R.string.linux_desktop_not_installed)
             return false
         }
         refreshDisplays()
@@ -283,6 +343,21 @@ class DesktopManager(
         val hostScale = hostScaleFor(eff)
         val swayScale = swayScaleFor(eff)
         updateRefreshTarget(targetId)
+        if (!forceSway && mode == MODE_HYBRID) {
+            activeDisplayId = targetId
+            activeEffectiveScale = eff
+            activeScale = hostScale
+            activeSwayScale = swayScale
+            lastError = null
+            if (targetId != Display.DEFAULT_DISPLAY) {
+                launchTargetActivity(SecondaryHomeActivity::class.java, targetId)
+            }
+            return true
+        }
+        if (!recheckInstalled()) {
+            lastError = context.getString(R.string.linux_desktop_not_installed)
+            return false
+        }
         if (running && window != null) {
             activeDisplayId = targetId
             activeEffectiveScale = eff
@@ -331,6 +406,12 @@ class DesktopManager(
         return true
     }
 
+    fun park(): Boolean {
+        if (!running || window == null) return false
+        onParkActivity?.invoke()
+        return true
+    }
+
     fun stop() {
         generation++
         val w = window
@@ -342,7 +423,7 @@ class DesktopManager(
         if (isLinuxRunning()) {
             scope.launch(Dispatchers.IO) {
                 runCatching {
-                    proot.run("for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" exit 2>/dev/null; done; pkill -x sway 2>/dev/null; pkill -x awww-daemon 2>/dev/null; true")
+                    proot.run("for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" exit 2>/dev/null; done; pkill -x waybar 2>/dev/null; pkill -x mako 2>/dev/null; pkill -x sway 2>/dev/null; pkill -x awww-daemon 2>/dev/null; true")
                 }
             }
         }
@@ -373,7 +454,7 @@ class DesktopManager(
         window = toplevel
         starting = false
         val (w, h) = expectedSize
-        wm.applyAppLayout(toplevel, w, h, activeScale)
+        wm.applyAppLayout(toplevel, w, h, activeScale, activeDisplayId)
         wm.focus(toplevel)
         main.postDelayed({ if (window === toplevel) applySwayOutputLive(activeSwayScale) }, 350L)
         return true
@@ -406,24 +487,78 @@ class DesktopManager(
         activeSwayScale = sway
         expectedSize = widthPx to heightPx
         updateRefreshTarget(activeDisplayId)
-        window?.let { wm.applyAppLayout(it, widthPx, heightPx, host) }
+        window?.let { wm.applyAppLayout(it, widthPx, heightPx, host, activeDisplayId) }
         if (swayChanged) applySwayOutputLive(sway)
     }
 
-    fun launchActivity(targetDisplayId: Int) {
+    fun launchActivity(targetDisplayId: Int) = launchTargetActivity(DesktopActivity::class.java, targetDisplayId)
+
+    private fun launchTargetActivity(
+        activityClass: Class<*>,
+        targetDisplayId: Int,
+    ) {
         val intent =
-            Intent(context, DesktopActivity::class.java)
+            Intent(context, activityClass)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         if (targetDisplayId != Display.DEFAULT_DISPLAY) {
+            val options = ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId).toBundle()
+            val host =
+                foregroundHost
+                    ?.takeIf { (hostDisplay, _) -> hostDisplay == targetDisplayId || hostDisplay != Display.DEFAULT_DISPLAY }
+                    ?.second
+                    ?.get()
+                    ?.takeIf { !it.isFinishing && !it.isDestroyed }
+            if (host != null && runCatching { host.startActivity(intent, options) }.isSuccess) return
             val am = context.getSystemService(ActivityManager::class.java)
             val allowed = runCatching { am.isActivityStartAllowedOnDisplay(context, targetDisplayId, intent) }.getOrDefault(false)
             if (allowed) {
-                val options = ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplayId)
-                val ok = runCatching { context.startActivity(intent, options.toBundle()) }.isSuccess
+                val ok = runCatching { context.startActivity(intent, options) }.isSuccess
                 if (ok) return
             }
         }
         runCatching { context.startActivity(intent) }
+    }
+
+    fun launchPackageOnExternal(
+        packageName: String,
+        displayId: Int? = null,
+    ): Boolean {
+        refreshDisplays()
+        val targetId = displayId ?: externalDisplays.firstOrNull()?.id ?: activeDisplayId
+        val intent =
+            context.packageManager.getLaunchIntentForPackage(packageName)
+                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                ?: return false
+        val options =
+            if (targetId != Display.DEFAULT_DISPLAY) {
+                ActivityOptions.makeBasic().setLaunchDisplayId(targetId).toBundle()
+            } else {
+                null
+            }
+        val host =
+            foregroundHost
+                ?.takeIf { (hostDisplay, _) -> targetId == Display.DEFAULT_DISPLAY || hostDisplay == targetId || hostDisplay != Display.DEFAULT_DISPLAY }
+                ?.second
+                ?.get()
+                ?.takeIf { !it.isFinishing && !it.isDestroyed }
+        if (host != null && runCatching { host.startActivity(intent, options) }.isSuccess) return true
+        val am = context.getSystemService(ActivityManager::class.java)
+        val allowed =
+            targetId == Display.DEFAULT_DISPLAY ||
+                runCatching { am.isActivityStartAllowedOnDisplay(context, targetId, intent) }.getOrDefault(false)
+        if (allowed && runCatching { context.startActivity(intent, options) }.isSuccess) return true
+        val component = intent.component ?: return false
+        if (!KernelSu.available()) return false
+        val cmd =
+            if (targetId != Display.DEFAULT_DISPLAY) {
+                "am start --display $targetId -n ${shellQuote(component.flattenToShortString())}"
+            } else {
+                "am start -n ${shellQuote(component.flattenToShortString())}"
+            }
+        scope.launch(Dispatchers.IO) {
+            runCatching { KernelSu.exec(cmd, timeoutSeconds = 5) }
+        }
+        return true
     }
 
     fun statusJson(): Value {
@@ -434,6 +569,10 @@ class DesktopManager(
                 "installed" to bool(installed),
                 "running" to bool(running),
                 "starting" to bool(starting),
+                "mode" to Str(mode),
+                "maxTasks" to Num(style.style[Style.DESKTOP_MAX_TASKS].toDouble()),
+                "linuxWindowCount" to Num(wm.appWindows.size.toDouble()),
+                "parked" to bool(running && window != null && foregroundHost?.second?.get() == null),
                 "activeDisplayId" to Num(activeDisplayId.toDouble()),
                 "scale" to Num(activeEffectiveScale),
                 "swayScale" to Num(activeSwayScale),
@@ -483,6 +622,14 @@ class DesktopManager(
         private const val TAG = "desktop"
 
         val SCALE_PRESETS = listOf(0.0, 1.0, 1.25, 1.5, 1.75, 2.0)
+
+        const val MODE_SWAY = "sway"
+        const val MODE_WINDOWED_SWAY = "windowed-sway"
+        const val MODE_HYBRID = "hybrid"
+        val MODES = listOf(MODE_SWAY, MODE_WINDOWED_SWAY, MODE_HYBRID)
+        val MAX_TASK_PRESETS = listOf(0, 8, 12, 16, 20)
+
+        fun normalizeMode(raw: String?): String = raw?.trim()?.lowercase()?.takeIf { it in MODES } ?: MODE_SWAY
 
         val PACKAGES =
             listOf(
@@ -569,7 +716,7 @@ class DesktopManager(
             set ${'$'}alt Mod1
             set ${'$'}term foot
             set ${'$'}menu fuzzel --config /root/.local/state/omarchy/current/theme/fuzzel.ini
-            set ${'$'}browser sh -c 'if command -v chromium >/dev/null 2>&1; then exec chromium --no-sandbox --ozone-platform=wayland; elif command -v firefox >/dev/null 2>&1; then exec firefox; elif command -v falkon >/dev/null 2>&1; then exec falkon; elif command -v epiphany >/dev/null 2>&1; then exec epiphany; elif command -v qutebrowser >/dev/null 2>&1; then exec qutebrowser; elif command -v netsurf >/dev/null 2>&1; then exec netsurf; else exec xdg-open https://; fi'
+            set ${'$'}browser sh -c 'if command -v oma-chromium >/dev/null 2>&1; then exec oma-chromium; elif command -v oma-firefox >/dev/null 2>&1; then exec oma-firefox; elif command -v chromium >/dev/null 2>&1; then exec chromium --no-sandbox --ozone-platform=wayland; elif command -v firefox >/dev/null 2>&1; then exec firefox; elif command -v falkon >/dev/null 2>&1; then exec falkon; elif command -v epiphany >/dev/null 2>&1; then exec epiphany; elif command -v qutebrowser >/dev/null 2>&1; then exec qutebrowser; elif command -v netsurf >/dev/null 2>&1; then exec netsurf; else exec xdg-open https://; fi'
 
             font pango:JetBrainsMono Nerd Font 11
             xwayland enable

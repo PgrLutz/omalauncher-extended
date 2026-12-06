@@ -52,7 +52,9 @@ class Modes(
     private val power = context.getSystemService(PowerManager::class.java)
     private val audio = context.getSystemService(AudioManager::class.java)
     private val cameras = context.getSystemService(CameraManager::class.java)
-    private val location = context.getSystemService(LocationManager::class.java)
+    private val location =
+        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) context.createAttributionContext("location") else context)
+            .getSystemService(LocationManager::class.java)
     private val resolver = context.contentResolver
 
     private val flash: String? by lazy {
@@ -127,7 +129,13 @@ class Modes(
     @Suppress("DEPRECATION")
     private fun wifiMetrics(wifiOn: Boolean): WifiMetrics? {
         if (!wifiOn) return null
-        val mgr = runCatching { context.applicationContext.getSystemService(WifiManager::class.java) }.getOrNull()
+        val wifiContext =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                context.applicationContext.createAttributionContext("wifi")
+            } else {
+                context.applicationContext
+            }
+        val mgr = runCatching { wifiContext.getSystemService(WifiManager::class.java) }.getOrNull()
         val info = runCatching { mgr?.connectionInfo }.getOrNull()
         val rssi = info?.rssi?.takeIf { it in -126..-1 }
         val speed = info?.linkSpeed?.takeIf { it > 0 }

@@ -21,6 +21,7 @@ data class OutputInfo(
     val scale: Int,
     val physicalWidthMm: Int,
     val physicalHeightMm: Int,
+    val name: String = "Display",
 )
 
 interface WindowManagerHooks {
@@ -38,7 +39,8 @@ class WaylandServer(
             Global("wl_compositor", 4, ::CompositorResource),
             Global("wl_subcompositor", 1, ::SubcompositorResource),
             Global("wl_shm", 1, ::ShmResource),
-            Global("wl_output", 3, ::OutputResource),
+            Global("wl_output", 3) { c, i, v -> OutputResource(c, i, v, external = false) },
+            Global("wl_output", 3) { c, i, v -> OutputResource(c, i, v, external = true) },
             Global("wl_seat", 5, ::SeatResource),
             Global("wl_data_device_manager", 3, ::DataDeviceManager),
             Global("xdg_wm_base", 3, ::XdgWmBase),
@@ -55,6 +57,10 @@ class WaylandServer(
 
     @Volatile
     var output = OutputInfo(1080, 1920, 2, 70, 150)
+        private set
+
+    @Volatile
+    var externalOutput = OutputInfo(1920, 1080, 1, 597, 336, "External")
         private set
 
     private val inputThread = Executors.newSingleThreadExecutor { Thread(it, "wl-input") }
@@ -96,11 +102,23 @@ class WaylandServer(
 
     fun outputsOf(client: Client) = client.all(OutputResource::class.java)
 
+    fun outputsOf(
+        client: Client,
+        external: Boolean,
+    ) = outputsOf(client).filter { it.external == external }
+
     @Synchronized
     fun updateOutput(info: OutputInfo) {
         if (info == output) return
         output = info
-        clients.forEach { c -> outputsOf(c).forEach { it.sendState() } }
+        clients.forEach { c -> outputsOf(c, external = false).forEach { it.sendState() } }
+    }
+
+    @Synchronized
+    fun updateExternalOutput(info: OutputInfo) {
+        if (info == externalOutput) return
+        externalOutput = info
+        clients.forEach { c -> outputsOf(c, external = true).forEach { it.sendState() } }
     }
 
     fun toplevelOf(surface: Surface): XdgToplevel? {

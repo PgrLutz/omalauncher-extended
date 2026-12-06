@@ -475,6 +475,31 @@ class PhoneBridge(
                 withContext(Dispatchers.Main) { mgr.stop() }
                 Answer.Ok(mgr.statusJson())
             }
+            "park" -> {
+                val ok = withContext(Dispatchers.Main) { mgr.park() }
+                if (ok) Answer.Ok(mgr.statusJson()) else Answer.Error("sway desktop is not running")
+            }
+            "mode" -> {
+                val parsed =
+                    arg?.lowercase()?.takeIf { it in DesktopManager.MODES }
+                        ?: return Answer.Usage("desktop mode: sway, windowed-sway, or hybrid")
+                withContext(Dispatchers.Main) { mgr.setMode(parsed) }
+                Answer.Ok(mgr.statusJson())
+            }
+            "max-tasks" -> {
+                val parsed =
+                    when (arg?.lowercase()) {
+                        "auto", "0" -> 0
+                        else -> arg?.toIntOrNull()?.takeIf { it in 1..20 }
+                    } ?: return Answer.Usage("desktop max-tasks: auto or 1 to 20")
+                withContext(Dispatchers.Main) { mgr.setMaxTasks(parsed) }
+                Answer.Ok(mgr.statusJson())
+            }
+            "launch" -> {
+                val pkg = arg?.trim()?.takeIf { it.isNotEmpty() } ?: return Answer.Usage("desktop launch <package>")
+                val ok = withContext(Dispatchers.Main) { mgr.launchPackageOnExternal(pkg) }
+                if (ok) Answer.Ok(mgr.statusJson()) else Answer.Error("cannot launch $pkg on external display")
+            }
             "scale" -> {
                 val parsed =
                     when (arg?.lowercase()) {
@@ -493,7 +518,7 @@ class PhoneBridge(
                 withContext(Dispatchers.Main) { mgr.setRefreshRate(parsed) }
                 Answer.Ok(mgr.statusJson())
             }
-            else -> Answer.Usage("desktop: start, stop, status, scale <val>, or hz <val>")
+            else -> Answer.Usage("desktop: start, stop, park, status, mode <val>, scale <val>, hz <val>, max-tasks <n>, or launch <pkg>")
         }
     }
 
