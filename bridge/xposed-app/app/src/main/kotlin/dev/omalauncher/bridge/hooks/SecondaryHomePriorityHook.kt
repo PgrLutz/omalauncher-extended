@@ -62,7 +62,7 @@ object SecondaryHomePriorityHook {
                         val allowed =
                             runCatching {
                                 XposedHelpers.callMethod(param.thisObject, "canStartHomeOnDisplayArea", aInfo, tda, false) as? Boolean
-                            }.getOrDefault(false)
+                            }.getOrNull() == true
                         if (allowed) {
                             param.result = Pair.create(aInfo, intent)
                         }
