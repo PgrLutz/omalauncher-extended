@@ -185,6 +185,7 @@ object KernelSu {
             listOf(
                 "appops set $pkg MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true",
                 "appops set $pkg REQUEST_INSTALL_PACKAGES allow 2>/dev/null || true",
+                "appops set $pkg SYSTEM_ALERT_WINDOW allow 2>/dev/null || true",
                 "pm grant $pkg android.permission.READ_PHONE_STATE 2>/dev/null || true",
                 "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION 2>/dev/null || true",
                 "appwidget grantbind --package $pkg --user 0 2>/dev/null || true",

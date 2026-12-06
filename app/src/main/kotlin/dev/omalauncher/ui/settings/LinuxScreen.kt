@@ -1,7 +1,10 @@
 package dev.omalauncher.ui.settings
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -20,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
@@ -32,6 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.omalauncher.HybridShortcutService
 import dev.omalauncher.Runtime
 import dev.omalauncher.R
 import dev.omalauncher.linux.KernelSu
@@ -319,16 +325,23 @@ private fun CpuPinningRow(runtime: Runtime) {
 
 @Composable
 private fun DesktopRow(runtime: Runtime) {
+    val context = LocalContext.current
     val desktop = runtime.desktop
+    var resumeTick by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumeTick++
+        onPauseOrDispose {}
+    }
     LaunchedEffect(Unit) {
         desktop.refreshDisplays()
         withContext(Dispatchers.IO) { desktop.recheckInstalled() }
     }
     val ext = desktop.externalDisplays.firstOrNull()
     val installState = desktop.installState
-    val running = desktop.running
-    val active = running || desktop.hybridActive
+    val active = desktop.running
     val installed = desktop.installed
+    val shortcutOn = remember(resumeTick) { HybridShortcutService.isEnabled(context) }
+    val overlayOn = remember(resumeTick) { Settings.canDrawOverlays(context) }
     val autoStart = runtime.style.style[Style.DESKTOP_AUTO_START]
     val scalePref = runtime.style.style[Style.DESKTOP_SCALE]
     val hzPref = runtime.style.style[Style.DESKTOP_REFRESH_RATE]
@@ -369,13 +382,36 @@ private fun DesktopRow(runtime: Runtime) {
             val passed = Modifier.takesPassedKeys().passesKeys()
             when {
                 installState is JobState.Working -> {}
-                !installed && desktop.mode != DesktopManager.MODE_HYBRID -> BracketAction(stringResource(R.string.linux_desktop_install), Palette.accent, passed, desktop::installPackages)
+                !installed -> BracketAction(stringResource(R.string.linux_desktop_install), Palette.accent, passed, desktop::installPackages)
                 active -> BracketAction(stringResource(R.string.linux_stop), Palette.red, passed, desktop::stop)
                 else -> BracketAction(stringResource(R.string.linux_start), Palette.accent, passed) { desktop.start() }
             }
         }
-        if (installed || desktop.mode == DesktopManager.MODE_HYBRID) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            BracketAction(stringResource(R.string.linux_desktop_open_apps), Palette.accent, Modifier.passesKeys()) {
+                runtime.openHybridLauncher()
+            }
+            BracketAction(
+                stringResource(if (shortcutOn) R.string.linux_desktop_shortcut_on else R.string.linux_desktop_shortcut_off),
+                if (shortcutOn) Palette.green else Palette.muted,
+                Modifier.passesKeys(),
+            ) {
+                runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            }
+            BracketAction(
+                stringResource(if (overlayOn) R.string.linux_desktop_overlay_on else R.string.linux_desktop_overlay_off),
+                if (overlayOn) Palette.green else Palette.muted,
+                Modifier.passesKeys(),
+            ) {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                    )
+                }.onFailure {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) }
+                }
+            }
+            if (installed) {
                 BracketAction(
                     stringResource(if (autoStart) R.string.linux_desktop_auto_on else R.string.linux_desktop_auto_off),
                     if (autoStart) Palette.green else Palette.muted,
@@ -405,18 +441,6 @@ private fun DesktopRow(runtime: Runtime) {
                     val next = hzChoices[(idx + 1) % hzChoices.size]
                     desktop.setRefreshRate(next)
                 }
-                val mode = desktop.mode
-                val modeLabel =
-                    when (mode) {
-                        DesktopManager.MODE_WINDOWED_SWAY -> stringResource(R.string.linux_desktop_mode_windowed)
-                        DesktopManager.MODE_HYBRID -> stringResource(R.string.linux_desktop_mode_hybrid)
-                        else -> stringResource(R.string.linux_desktop_mode_sway)
-                    }
-                BracketAction(modeLabel, Palette.accent, Modifier.passesKeys()) {
-                    val idx = DesktopManager.MODES.indexOf(mode).coerceAtLeast(0)
-                    val next = DesktopManager.MODES[(idx + 1) % DesktopManager.MODES.size]
-                    desktop.setMode(next)
-                }
                 if (KernelSu.available()) {
                     val maxTasks = runtime.style.style[Style.DESKTOP_MAX_TASKS]
                     val maxLabel =
@@ -433,11 +457,11 @@ private fun DesktopRow(runtime: Runtime) {
                     }
                 }
             }
-            BasicText(
-                stringResource(R.string.linux_desktop_hint),
-                style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small),
-            )
         }
+        BasicText(
+            stringResource(R.string.linux_desktop_hint),
+            style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small),
+        )
         JobLog(installState)
     }
 }

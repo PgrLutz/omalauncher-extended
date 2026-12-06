@@ -74,7 +74,6 @@ class DesktopManager(
     private val isLinuxRunning: () -> Boolean,
     private val ensureThemeRendered: () -> Unit,
     private val scope: CoroutineScope,
-    private val openHybridTerminal: (displayId: Int) -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val displayManager = context.getSystemService(DisplayManager::class.java)
@@ -83,9 +82,6 @@ class DesktopManager(
     private var generation = 0
     private var freeformStagger = 0
     private var surfaceSyncedForWindow: XdgToplevel? = null
-
-    @Volatile
-    private var swayForeground = false
 
     fun externalFreeformBounds(
         displayId: Int,
@@ -122,9 +118,6 @@ class DesktopManager(
     var running by mutableStateOf(false)
         private set
 
-    var hybridActive by mutableStateOf(false)
-        private set
-
     var starting by mutableStateOf(false)
         private set
 
@@ -158,9 +151,6 @@ class DesktopManager(
 
     private var foregroundHost: Pair<Int, WeakReference<Activity>>? = null
 
-    val mode: String
-        get() = normalizeMode(style.style[Style.DESKTOP_MODE])
-
     private val listener =
         object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) {
@@ -170,7 +160,7 @@ class DesktopManager(
                 Log.i(TAG, "external display connected: ${added.name} (${added.width}x${added.height} @ ${added.refreshRate}Hz)")
                 val maxTasks = style.style[Style.DESKTOP_MAX_TASKS]
                 if (maxTasks > 0) applyMaxTasksIfRoot(maxTasks)
-                if (isLinuxRunning() && installed && style.style[Style.DESKTOP_AUTO_START] && !running && mode != MODE_HYBRID) {
+                if (isLinuxRunning() && installed && style.style[Style.DESKTOP_AUTO_START] && !running) {
                     start(added.id)
                 }
             }
@@ -180,9 +170,6 @@ class DesktopManager(
                 if (running && activeDisplayId == displayId && displayId != Display.DEFAULT_DISPLAY) {
                     Log.i(TAG, "external display disconnected ($displayId), stopping desktop")
                     stop()
-                } else if (hybridActive && activeDisplayId == displayId && displayId != Display.DEFAULT_DISPLAY) {
-                    hybridActive = false
-                    syncBridgeState()
                 }
             }
 
@@ -198,36 +185,7 @@ class DesktopManager(
         recheckInstalled()
         val configuredMax = style.style[Style.DESKTOP_MAX_TASKS]
         if (configuredMax > 0) applyMaxTasksIfRoot(configuredMax)
-        syncBridgeState()
         displayManager.registerDisplayListener(listener, main)
-    }
-
-    fun setSwayForeground(active: Boolean) {
-        if (swayForeground == active) return
-        swayForeground = active
-        syncBridgeState()
-    }
-
-    fun syncBridgeState() {
-        if (!KernelSu.available()) return
-        val curMode = mode
-        val isSwayRunning = running
-        val isSwayFront = swayForeground
-        val dispId = activeDisplayId
-        scope.launch(Dispatchers.IO) {
-            val cmd =
-                "setprop persist.wm.debug.oma.mode '$curMode' 2>/dev/null || true; " +
-                    "setprop persist.wm.debug.oma.sway_active '$isSwayRunning' 2>/dev/null || true; " +
-                    "setprop persist.wm.debug.oma.sway_fg '$isSwayFront' 2>/dev/null || true; " +
-                    "setprop persist.wm.debug.oma.ext_id '$dispId' 2>/dev/null || true; " +
-                    "if [ -d /data/adb/omalauncher-bridge ]; then " +
-                    "tmp=/data/adb/omalauncher-bridge/.state.tmp; " +
-                    "printf 'desktop_mode=%s\\nsway_active=%s\\nsway_foreground=%s\\nexternal_display_id=%s\\n' " +
-                    "'$curMode' '$isSwayRunning' '$isSwayFront' '$dispId' > \"\$tmp\" && " +
-                    "chmod 644 \"\$tmp\" && mv \"\$tmp\" /data/adb/omalauncher-bridge/state.properties; " +
-                    "fi"
-            runCatching { KernelSu.exec(cmd, timeoutSeconds = 3) }
-        }
     }
 
     fun registerForegroundHost(
@@ -247,13 +205,6 @@ class DesktopManager(
                 d != Display.DEFAULT_DISPLAY &&
                     ref.get()?.let { !it.isFinishing && !it.isDestroyed } == true
             }?.first ?: Display.DEFAULT_DISPLAY
-
-    fun setMode(value: String) {
-        val normalized = normalizeMode(value)
-        if (normalized != MODE_HYBRID) hybridActive = false
-        style.update { it.with(Style.DESKTOP_MODE, normalized) }
-        syncBridgeState()
-    }
 
     fun setMaxTasks(limit: Int) {
         val clamped = limit.coerceIn(0, 20)
@@ -436,7 +387,7 @@ class DesktopManager(
 
     fun start(
         displayId: Int? = null,
-        forceSway: Boolean = false,
+        launchWindow: Boolean = true,
     ): Boolean {
         if (!isLinuxRunning()) {
             lastError = context.getString(R.string.linux_desktop_needs_linux)
@@ -457,25 +408,10 @@ class DesktopManager(
         val hostScale = hostScaleFor(eff)
         val swayScale = swayScaleFor(eff)
         updateRefreshTarget(targetId)
-        if (!forceSway && mode == MODE_HYBRID) {
-            activeDisplayId = targetId
-            activeEffectiveScale = eff
-            activeScale = hostScale
-            activeSwayScale = swayScale
-            expectedSize = targetW to targetH
-            lastError = null
-            hybridActive = true
-            val configuredMax = style.style[Style.DESKTOP_MAX_TASKS]
-            if (configuredMax > 0) applyMaxTasksIfRoot(configuredMax)
-            syncBridgeState()
-            openHybridTerminal(targetId)
-            return true
-        }
         if (!recheckInstalled()) {
             lastError = context.getString(R.string.linux_desktop_not_installed)
             return false
         }
-        hybridActive = false
         if (running && window != null) {
             activeDisplayId = targetId
             activeEffectiveScale = eff
@@ -483,9 +419,8 @@ class DesktopManager(
             activeSwayScale = swayScale
             server.pendingDesktopExternal = (targetId != Display.DEFAULT_DISPLAY)
             syncExternalOutput(targetId, targetW, targetH, hostScale)
-            launchActivity(targetId)
+            if (launchWindow) launchActivity(targetId)
             applySwayOutputLive(swayScale)
-            syncBridgeState()
             return true
         }
         val myGen = ++generation
@@ -500,8 +435,7 @@ class DesktopManager(
         starting = true
         running = true
         lastError = null
-        syncBridgeState()
-        launchActivity(targetId)
+        if (launchWindow) launchActivity(targetId)
         thread(name = "omarchy-desktop", isDaemon = true) {
             runCatching { ensureThemeRendered() }
             runCatching { writeSwayOutputConfig(swayScale) }
@@ -527,8 +461,6 @@ class DesktopManager(
                 server.pendingDesktopExternal = false
                 starting = false
                 running = false
-                swayForeground = false
-                syncBridgeState()
                 onCloseActivity?.invoke()
             }
         }
@@ -537,8 +469,6 @@ class DesktopManager(
 
     fun park(): Boolean {
         if (!running || window == null) return false
-        swayForeground = false
-        syncBridgeState()
         onParkActivity?.invoke()
         return true
     }
@@ -552,9 +482,6 @@ class DesktopManager(
         server.pendingDesktopExternal = false
         starting = false
         running = false
-        hybridActive = false
-        swayForeground = false
-        syncBridgeState()
         if (w != null) wm.close(w)
         onCloseActivity?.invoke()
         if ((wasRunning || w != null) && isLinuxRunning()) {
@@ -635,13 +562,7 @@ class DesktopManager(
     }
 
     fun launchActivity(targetDisplayId: Int) {
-        val bounds =
-            if (targetDisplayId != Display.DEFAULT_DISPLAY && mode == MODE_WINDOWED_SWAY) {
-                externalFreeformBounds(targetDisplayId, full = true)
-            } else {
-                null
-            }
-        launchTargetActivity(DesktopActivity::class.java, targetDisplayId, bounds)
+        launchTargetActivity(DesktopActivity::class.java, targetDisplayId, null)
     }
 
     private fun launchTargetActivity(
@@ -684,6 +605,7 @@ class DesktopManager(
         intent: Intent,
         targetDisplayId: Int = Display.DEFAULT_DISPLAY,
         launchBounds: Rect? = null,
+        caller: Context? = null,
     ) {
         val prepared = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         val needsSplash = Build.VERSION.SDK_INT >= 33
@@ -698,6 +620,7 @@ class DesktopManager(
             } else {
                 null
             }
+        if (caller != null && runCatching { caller.startActivity(prepared, options) }.isSuccess) return
         if (needsDisplay) {
             val host =
                 foregroundHost
@@ -736,7 +659,7 @@ class DesktopManager(
                 ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 ?: return false
         val launchBounds =
-            if (targetId != Display.DEFAULT_DISPLAY && (mode == MODE_HYBRID || mode == MODE_WINDOWED_SWAY)) {
+            if (targetId != Display.DEFAULT_DISPLAY) {
                 externalFreeformBounds(targetId, full = false)
             } else {
                 null
@@ -783,9 +706,7 @@ class DesktopManager(
             mapOf(
                 "installed" to bool(installed),
                 "running" to bool(running),
-                "hybridActive" to bool(hybridActive),
                 "starting" to bool(starting),
-                "mode" to Str(mode),
                 "maxTasks" to Num(style.style[Style.DESKTOP_MAX_TASKS].toDouble()),
                 "linuxWindowCount" to Num(wm.appWindows.size.toDouble()),
                 "parked" to bool(running && window != null && foregroundHost?.second?.get() == null),
@@ -839,13 +760,7 @@ class DesktopManager(
 
         val SCALE_PRESETS = listOf(0.0, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
 
-        const val MODE_SWAY = "sway"
-        const val MODE_WINDOWED_SWAY = "windowed-sway"
-        const val MODE_HYBRID = "hybrid"
-        val MODES = listOf(MODE_SWAY, MODE_WINDOWED_SWAY, MODE_HYBRID)
         val MAX_TASK_PRESETS = listOf(0, 8, 12, 16, 20)
-
-        fun normalizeMode(raw: String?): String = raw?.trim()?.lowercase()?.takeIf { it in MODES } ?: MODE_SWAY
 
         val PACKAGES =
             listOf(
@@ -964,54 +879,97 @@ class DesktopManager(
             bindsym ${'$'}mod+space exec ${'$'}menu
             bindsym ${'$'}alt+space exec ${'$'}menu
             bindsym ${'$'}mod+d exec ${'$'}menu
+            bindsym ${'$'}alt+d exec ${'$'}menu
             bindsym ${'$'}mod+w kill
             bindsym ${'$'}mod+q kill
             bindsym ${'$'}alt+q kill
+            bindsym ${'$'}alt+w kill
             bindsym ${'$'}mod+b exec ${'$'}browser
+            bindsym ${'$'}alt+b exec ${'$'}browser
             bindsym ${'$'}mod+t exec ${'$'}term -e btop
+            bindsym ${'$'}alt+t exec ${'$'}term -e btop
             bindsym ${'$'}mod+f fullscreen toggle
+            bindsym ${'$'}alt+f fullscreen toggle
             bindsym ${'$'}mod+v floating toggle
+            bindsym ${'$'}alt+v floating toggle
             bindsym ${'$'}mod+s layout toggle split
+            bindsym ${'$'}alt+s layout toggle split
             bindsym ${'$'}mod+Shift+r reload
+            bindsym ${'$'}alt+Shift+r reload
             bindsym ${'$'}mod+Shift+e exit
+            bindsym ${'$'}alt+Shift+e exit
 
             bindsym ${'$'}mod+h focus left
+            bindsym ${'$'}alt+h focus left
             bindsym ${'$'}mod+j focus down
+            bindsym ${'$'}alt+j focus down
             bindsym ${'$'}mod+k focus up
+            bindsym ${'$'}alt+k focus up
             bindsym ${'$'}mod+l focus right
+            bindsym ${'$'}alt+l focus right
             bindsym ${'$'}mod+Left focus left
+            bindsym ${'$'}alt+Left focus left
             bindsym ${'$'}mod+Down focus down
+            bindsym ${'$'}alt+Down focus down
             bindsym ${'$'}mod+Up focus up
+            bindsym ${'$'}alt+Up focus up
             bindsym ${'$'}mod+Right focus right
+            bindsym ${'$'}alt+Right focus right
 
             bindsym ${'$'}mod+Shift+h move left
+            bindsym ${'$'}alt+Shift+h move left
             bindsym ${'$'}mod+Shift+j move down
+            bindsym ${'$'}alt+Shift+j move down
             bindsym ${'$'}mod+Shift+k move up
+            bindsym ${'$'}alt+Shift+k move up
             bindsym ${'$'}mod+Shift+l move right
+            bindsym ${'$'}alt+Shift+l move right
             bindsym ${'$'}mod+Shift+Left move left
+            bindsym ${'$'}alt+Shift+Left move left
             bindsym ${'$'}mod+Shift+Down move down
+            bindsym ${'$'}alt+Shift+Down move down
             bindsym ${'$'}mod+Shift+Up move up
+            bindsym ${'$'}alt+Shift+Up move up
             bindsym ${'$'}mod+Shift+Right move right
+            bindsym ${'$'}alt+Shift+Right move right
 
             bindsym ${'$'}mod+1 workspace number 1
+            bindsym ${'$'}alt+1 workspace number 1
             bindsym ${'$'}mod+2 workspace number 2
+            bindsym ${'$'}alt+2 workspace number 2
             bindsym ${'$'}mod+3 workspace number 3
+            bindsym ${'$'}alt+3 workspace number 3
             bindsym ${'$'}mod+4 workspace number 4
+            bindsym ${'$'}alt+4 workspace number 4
             bindsym ${'$'}mod+5 workspace number 5
+            bindsym ${'$'}alt+5 workspace number 5
             bindsym ${'$'}mod+6 workspace number 6
+            bindsym ${'$'}alt+6 workspace number 6
             bindsym ${'$'}mod+7 workspace number 7
+            bindsym ${'$'}alt+7 workspace number 7
             bindsym ${'$'}mod+8 workspace number 8
+            bindsym ${'$'}alt+8 workspace number 8
             bindsym ${'$'}mod+9 workspace number 9
+            bindsym ${'$'}alt+9 workspace number 9
 
             bindsym ${'$'}mod+Shift+1 move container to workspace number 1
+            bindsym ${'$'}alt+Shift+1 move container to workspace number 1
             bindsym ${'$'}mod+Shift+2 move container to workspace number 2
+            bindsym ${'$'}alt+Shift+2 move container to workspace number 2
             bindsym ${'$'}mod+Shift+3 move container to workspace number 3
+            bindsym ${'$'}alt+Shift+3 move container to workspace number 3
             bindsym ${'$'}mod+Shift+4 move container to workspace number 4
+            bindsym ${'$'}alt+Shift+4 move container to workspace number 4
             bindsym ${'$'}mod+Shift+5 move container to workspace number 5
+            bindsym ${'$'}alt+Shift+5 move container to workspace number 5
             bindsym ${'$'}mod+Shift+6 move container to workspace number 6
+            bindsym ${'$'}alt+Shift+6 move container to workspace number 6
             bindsym ${'$'}mod+Shift+7 move container to workspace number 7
+            bindsym ${'$'}alt+Shift+7 move container to workspace number 7
             bindsym ${'$'}mod+Shift+8 move container to workspace number 8
+            bindsym ${'$'}alt+Shift+8 move container to workspace number 8
             bindsym ${'$'}mod+Shift+9 move container to workspace number 9
+            bindsym ${'$'}alt+Shift+9 move container to workspace number 9
 
             mode "resize" {
                 bindsym h resize shrink width 24px
@@ -1026,6 +984,7 @@ class DesktopManager(
                 bindsym Escape mode "default"
             }
             bindsym ${'$'}mod+r mode "resize"
+            bindsym ${'$'}alt+r mode "resize"
             """.trimIndent() + "\n"
 
         private val WAYBAR_CONFIG =

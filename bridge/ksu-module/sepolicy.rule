@@ -1,3 +1,0 @@
-allow untrusted_app tmpfs file { read write getattr map }
-allow untrusted_app ksu fd use
-allow untrusted_app ksu fifo_file { read write getattr }

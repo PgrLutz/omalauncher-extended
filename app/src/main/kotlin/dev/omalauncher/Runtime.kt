@@ -134,7 +134,7 @@ class Runtime(
     val phoneFolders = PhoneFolders(context)
 
     /** `omalauncher` in the guest; `phone` is its old name. */
-    private val phoneBridge by lazy { PhoneBridge(context, proot, location, calendar, { widgets.airpods }, phoneFolders, { computerLink }, { deviceSync }, { desktop }, scope) }
+    private val phoneBridge by lazy { PhoneBridge(context, proot, location, calendar, { widgets.airpods }, phoneFolders, { computerLink }, { deviceSync }, { desktop }, scope, openSpotlight = { openHybridLauncher() }) }
 
     /** Computers linked through the Omarchy plugin, over SSH to the guest. */
     val computerLink: ComputerLink by lazy { ComputerLink(context, proot, widgets, themes, scope, { deviceSync.devices.isNotEmpty() }).also { it.onPauseChanged = { deviceSync.pauseChanged() } } }
@@ -170,7 +170,6 @@ class Runtime(
             isLinuxRunning = { linux },
             ensureThemeRendered = themes::ensureDesktopTheme,
             scope = scope,
-            openHybridTerminal = { id -> terminal(null, context.getString(R.string.activity_terminal), displayId = id) },
         )
     }
 
@@ -295,13 +294,8 @@ class Runtime(
             val window = wm.windowByHandle(handle)
             val name = window?.let { displayName(it.appId, it.title) }
             val targetDisplay =
-                when {
-                    desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID ->
-                        desktop.preferredExternalDisplayId()
-                    desktop.activeExternalHostDisplayId() != Display.DEFAULT_DISPLAY ->
-                        desktop.activeExternalHostDisplayId()
-                    else -> Display.DEFAULT_DISPLAY
-                }
+                desktop.preferredExternalDisplayId().takeIf { it != Display.DEFAULT_DISPLAY }
+                    ?: desktop.activeExternalHostDisplayId()
             openWindowTask(name, agentOf(window?.appId.orEmpty(), name), "omarchy://window/$handle", targetDisplay)
         }
     }
@@ -742,8 +736,6 @@ class Runtime(
             val targetDisplay =
                 when {
                     displayId != Display.DEFAULT_DISPLAY -> displayId
-                    desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID && desktop.hybridActive ->
-                        desktop.preferredExternalDisplayId()
                     desktop.activeExternalHostDisplayId() != Display.DEFAULT_DISPLAY ->
                         desktop.activeExternalHostDisplayId()
                     else -> Display.DEFAULT_DISPLAY
@@ -840,13 +832,23 @@ class Runtime(
 
     fun iconNamed(name: String): ImageBitmap? = linuxApps.apps.firstOrNull { it.name == name }?.let { linuxApps.icons[it.id] }
 
-    fun openHybridLauncher(displayId: Int = desktop.preferredExternalDisplayId()) {
+    fun openHybridLauncher(
+        displayId: Int = desktop.preferredExternalDisplayId(),
+        caller: Context? = null,
+    ) {
+        if (SpotlightOverlay.isShowing) {
+            SpotlightOverlay.dismiss()
+            return
+        }
+        if (android.provider.Settings.canDrawOverlays(context) && SpotlightOverlay.show(context, this, displayId)) {
+            return
+        }
         val intent =
             Intent(context, HybridLauncherActivity::class.java)
                 .setAction(HybridLauncherActivity.ACTION)
                 .putExtra(HybridLauncherActivity.EXTRA_DISPLAY_ID, displayId)
         val bounds = if (displayId != Display.DEFAULT_DISPLAY) desktop.hybridLauncherBounds(displayId) else null
-        desktop.startWindowActivity(intent, displayId, bounds)
+        desktop.startWindowActivity(intent, displayId, bounds, caller)
     }
 
     private fun startFeatureWindow(

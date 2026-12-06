@@ -236,8 +236,7 @@ class LinuxWindowActivity : InstantActivity() {
             event.isAltPressed &&
             !event.isCtrlPressed &&
             !event.isMetaPressed &&
-            event.action == KeyEvent.ACTION_DOWN &&
-            runtime.desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID
+            event.action == KeyEvent.ACTION_DOWN
         ) {
             if (event.repeatCount == 0) runtime.openHybridLauncher(currentDisplayId())
             return true

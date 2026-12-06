@@ -290,10 +290,9 @@ class Style(
 
         val AGENT_STATUS = Setting.Flag("agents.status-notifications", true, "Show Android notifications for active coding agent sessions with Allow/Deny permission actions.")
 
-        val DESKTOP_AUTO_START = Setting.Flag("desktop.auto-start", true, "Launch the Omarchy desktop automatically when an external HDMI display connects.")
+        val DESKTOP_AUTO_START = Setting.Flag("desktop.auto-start", false, "Launch the Omarchy desktop automatically when an external HDMI display connects.")
         val DESKTOP_SCALE = Setting.Number("desktop.scale", 0.0, 0.0..3.0, "Scale for the HDMI desktop: 0 auto (1.25x on 1080p/1440p, 2x on 4K), or 1.0 to 3.0 (fractional supported).")
         val DESKTOP_REFRESH_RATE = Setting.Count("desktop.refresh-rate", 0, 0..240, "Preferred refresh rate in Hz for the external HDMI desktop: 0 auto (highest supported), or an exact rate like 60, 120, 144.")
-        val DESKTOP_MODE = Setting.Text("desktop.mode", "sway", "External display mode: \"sway\" fullscreen tiling desktop, \"windowed-sway\" freeform Sway window, or \"hybrid\" Android desktop with native Linux windows.")
         val DESKTOP_MAX_TASKS = Setting.Count("desktop.max-tasks", 0, 0..20, "Maximum active desktop windows when KernelSU root is active: 0 keeps Android's default, 1 to 20 overrides persist.wm.debug.desktop_max_task_limit.")
     }
 
@@ -331,7 +330,7 @@ object StyleFile {
         with(Style) {
             listOf(THEME, BACKGROUND, FONT, APP_TILES, RECENT_APPS, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
                 listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, DRAWER_ICONS, ICON_PACK, ICON_SHAPE, ICON_SIZE, ICON_BACKDROP, ICON_GRAYSCALE, ICON_TINT, ICON_HOME_LABELS, ICON_DRAWER_LABELS, BAR_SEARCH_ACTIONS, BAR_POSITION, BAR_ORDER, BAR_HEIGHT, BAR_WIDTH, RECENTS_SIZE, RECENTS_WIDTH, DRAWER_KEYBOARD, CORNER_SCALE) +
-                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT, SNAPSHOT_BEFORE_UPDATE, SNAPSHOT_KEEP, SNAPSHOT_HOME, AGENT_STATUS, DESKTOP_AUTO_START, DESKTOP_SCALE, DESKTOP_REFRESH_RATE, DESKTOP_MODE, DESKTOP_MAX_TASKS)
+                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT, SNAPSHOT_BEFORE_UPDATE, SNAPSHOT_KEEP, SNAPSHOT_HOME, AGENT_STATUS, DESKTOP_AUTO_START, DESKTOP_SCALE, DESKTOP_REFRESH_RATE, DESKTOP_MAX_TASKS)
         }
 
     private val byKey = ALL.associateBy { it.key }

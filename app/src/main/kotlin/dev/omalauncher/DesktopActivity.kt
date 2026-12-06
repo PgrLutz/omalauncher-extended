@@ -2,10 +2,9 @@ package dev.omalauncher
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -84,6 +83,9 @@ class DesktopActivity : ComponentActivity() {
         enterImmersive()
         hideSystemPointer()
         applyDisplayRefreshRate(runtime.desktop.activeModeId, runtime.desktop.activeRefreshRate)
+        if (!runtime.desktop.running && !runtime.desktop.starting) {
+            runtime.desktop.start(currentDisplayId(), launchWindow = false)
+        }
         runtime.desktop.onCloseActivity = {
             if (!isFinishing && !isDestroyed) finishAndRemoveTask()
         }
@@ -96,12 +98,15 @@ class DesktopActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!runtime.desktop.running && !runtime.desktop.starting) {
+            runtime.desktop.start(currentDisplayId(), launchWindow = false)
+        }
+    }
+
     private fun enterImmersive() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        if (runtime.desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_WINDOWED_SWAY) {
-            controller.show(WindowInsetsCompat.Type.systemBars())
-            return
-        }
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
@@ -235,8 +240,8 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isForeground = true
         runtime.desktop.registerForegroundHost(currentDisplayId(), this)
-        runtime.desktop.setSwayForeground(true)
         enterImmersive()
         hideSystemPointer()
         applyDisplayRefreshRate(runtime.desktop.activeModeId, runtime.desktop.activeRefreshRate)
@@ -254,7 +259,7 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        runtime.desktop.setSwayForeground(false)
+        isForeground = false
         runtime.desktop.unregisterForegroundHost(this)
         runtime.keyboard.releaseHeld()
     }
@@ -290,6 +295,12 @@ class DesktopActivity : ComponentActivity() {
         }
         return super.dispatchKeyEvent(event)
     }
+
+    companion object {
+        @Volatile
+        var isForeground = false
+            private set
+    }
 }
 
 private class DesktopSurfaceView(
@@ -302,9 +313,6 @@ private class DesktopSurfaceView(
     SurfaceHolder.Callback {
     private val renderer = WindowRenderer(runtime.server, window).apply { maxRefreshHz = initialRefreshHz }
     private var attachedSurface: Surface? = null
-    private val resizeHandler = Handler(Looper.getMainLooper())
-    private var pendingResize: Runnable? = null
-    private var sizedOnce = false
 
     var background by renderer::background
 
@@ -328,8 +336,6 @@ private class DesktopSurfaceView(
     }
 
     override fun onDetachedFromWindow() {
-        pendingResize?.let(resizeHandler::removeCallbacks)
-        pendingResize = null
         if (window.renderer === renderer) window.renderer = null
         renderer.release()
         super.onDetachedFromWindow()
@@ -348,21 +354,10 @@ private class DesktopSurfaceView(
         renderer.attach(holder.surface, width, height)
         setRefreshRate(runtime.desktop.activeRefreshRate)
         val resolvedId = display?.displayId ?: displayId
-        pendingResize?.let(resizeHandler::removeCallbacks)
-        pendingResize = null
-        if (!sizedOnce || runtime.desktop.mode != dev.omalauncher.linux.DesktopManager.MODE_WINDOWED_SWAY) {
-            sizedOnce = true
-            runtime.desktop.applySurfaceSize(width, height, resolvedId)
-        } else {
-            val task = Runnable { runtime.desktop.applySurfaceSize(width, height, resolvedId) }
-            pendingResize = task
-            resizeHandler.postDelayed(task, 200L)
-        }
+        runtime.desktop.applySurfaceSize(width, height, resolvedId)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        pendingResize?.let(resizeHandler::removeCallbacks)
-        pendingResize = null
         attachedSurface = null
         renderer.detach()
     }

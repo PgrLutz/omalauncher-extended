@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">Omalauncher Desktop Bridge</string>
-    <string name="xposed_description">Android 17 desktop integration for Omalauncher (Nexus taskbar control, Sway fullscreen protection, task limit, key passthrough, secondary home priority, caption theme).</string>
-</resources>

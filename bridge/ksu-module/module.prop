@@ -1,6 +1,0 @@
-id=omalauncher_bridge
-name=Omalauncher Desktop Bridge
-version=v1.18.4
-versionCode=63
-author=TRESPSSR
-description=Optional KernelSU + Vector/LSPosed companion bridge for Omalauncher Android 17 external desktop mode (max tasks, Nexus taskbar control, Sway fullscreen protection, key passthrough, caption theming, secondary home priority).

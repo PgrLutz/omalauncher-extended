@@ -193,9 +193,7 @@ class MainActivity : ComponentActivity() {
             event.isAltPressed &&
             !event.isCtrlPressed &&
             !event.isMetaPressed &&
-            event.action == KeyEvent.ACTION_DOWN &&
-            runtime.desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID &&
-            runtime.desktop.externalDisplays.isNotEmpty()
+            event.action == KeyEvent.ACTION_DOWN
         ) {
             if (event.repeatCount == 0) runtime.openHybridLauncher(runtime.desktop.preferredExternalDisplayId())
             return true

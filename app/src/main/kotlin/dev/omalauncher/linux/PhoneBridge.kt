@@ -65,6 +65,7 @@ class PhoneBridge(
     private val deviceSync: () -> DeviceSync,
     private val desktop: () -> DesktopManager,
     private val scope: CoroutineScope,
+    private val openSpotlight: () -> Unit = {},
 ) {
     private val inbox = File(proot.runtimeDir, "phone")
     private var observer: FileObserver? = null
@@ -479,11 +480,8 @@ class PhoneBridge(
                 val ok = withContext(Dispatchers.Main) { mgr.park() }
                 if (ok) Answer.Ok(mgr.statusJson()) else Answer.Error("sway desktop is not running")
             }
-            "mode" -> {
-                val parsed =
-                    arg?.lowercase()?.takeIf { it in DesktopManager.MODES }
-                        ?: return Answer.Usage("desktop mode: sway, windowed-sway, or hybrid")
-                withContext(Dispatchers.Main) { mgr.setMode(parsed) }
+            "spotlight" -> {
+                withContext(Dispatchers.Main) { openSpotlight() }
                 Answer.Ok(mgr.statusJson())
             }
             "max-tasks" -> {
@@ -518,7 +516,7 @@ class PhoneBridge(
                 withContext(Dispatchers.Main) { mgr.setRefreshRate(parsed) }
                 Answer.Ok(mgr.statusJson())
             }
-            else -> Answer.Usage("desktop: start, stop, park, status, mode <val>, scale <val>, hz <val>, max-tasks <n>, or launch <pkg>")
+            else -> Answer.Usage("desktop: start, stop, park, spotlight, status, scale <val>, hz <val>, max-tasks <n>, or launch <pkg>")
         }
     }
 

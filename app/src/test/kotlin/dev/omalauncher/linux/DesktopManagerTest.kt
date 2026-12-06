@@ -94,17 +94,7 @@ class DesktopManagerTest {
     }
 
     @Test
-    fun modeNormalizationAndPresetsWork() {
-        assertEquals(DesktopManager.MODE_SWAY, DesktopManager.normalizeMode(null))
-        assertEquals(DesktopManager.MODE_SWAY, DesktopManager.normalizeMode("invalid"))
-        assertEquals(DesktopManager.MODE_WINDOWED_SWAY, DesktopManager.normalizeMode("  WINDOWED-SWAY "))
-        assertEquals(DesktopManager.MODE_HYBRID, DesktopManager.normalizeMode("hybrid"))
-        assertEquals(listOf("sway", "windowed-sway", "hybrid"), DesktopManager.MODES)
-    }
-
-    @Test
-    fun hybridLauncherActionMatchesBridgeConstant() {
+    fun hybridLauncherActionConstant() {
         assertEquals("dev.omalauncher.action.HYBRID_LAUNCHER", HybridLauncherActivity.ACTION)
-        assertEquals("hybrid", DesktopManager.MODE_HYBRID)
     }
 }
