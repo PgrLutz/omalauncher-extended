@@ -30,6 +30,7 @@ data class CellMetrics(
 object KernelSu {
     private const val CACHE_MS = 60_000L
     private const val PROBE_MS = 600_000L
+    private const val PROBE_FAIL_MS = 10_000L
 
     private val suCandidates = listOf("/system/bin/su", "/debug_ramdisk/su", "/sbin/su")
 
@@ -69,12 +70,13 @@ object KernelSu {
     fun available(force: Boolean = false): Boolean {
         val now = System.currentTimeMillis()
         val cached = cachedAvailable
-        if (!force && cached != null && now - probedAt < PROBE_MS) return cached
+        val ttl = if (cached == true) PROBE_MS else PROBE_FAIL_MS
+        if (!force && cached != null && now - probedAt < ttl) return cached
         if (!force && (isMainThread() || cached != null)) {
             if (probing.compareAndSet(false, true)) {
                 thread(name = "ksu-probe", isDaemon = true) {
                     try {
-                        probeNow()
+                        probeNow(timeoutSeconds = 3L)
                     } finally {
                         probing.set(false)
                     }
@@ -82,7 +84,7 @@ object KernelSu {
             }
             return cached ?: false
         }
-        return probeNow()
+        return probeNow(timeoutSeconds = if (force) 6L else 3L)
     }
 
     fun chrootCapable(force: Boolean = false): Boolean {
@@ -92,9 +94,9 @@ object KernelSu {
 
     fun capEff(): String = cachedCapEff
 
-    private fun probeNow(): Boolean {
+    private fun probeNow(timeoutSeconds: Long = 3L): Boolean {
         val now = System.currentTimeMillis()
-        val res = runCatching { exec("id -u; grep '^CapEff:' /proc/self/status 2>/dev/null || true", timeoutSeconds = 3) }.getOrNull()
+        val res = runCatching { exec("id -u; grep '^CapEff:' /proc/self/status 2>/dev/null || true", timeoutSeconds = timeoutSeconds) }.getOrNull()
         val parsed = res?.takeIf { it.ok }?.let { parseProbeOutput(it.output) }
         val ok = parsed?.first == true
         cachedAvailable = ok
@@ -145,9 +147,13 @@ object KernelSu {
         mountMaster: Boolean = false,
     ): RootResult {
         val process =
-            ProcessBuilder(suCommand(script, mountMaster = mountMaster))
-                .redirectErrorStream(true)
-                .start()
+            try {
+                ProcessBuilder(suCommand(script, mountMaster = mountMaster))
+                    .redirectErrorStream(true)
+                    .start()
+            } catch (e: Exception) {
+                return RootResult(127, e.message ?: e.javaClass.simpleName)
+            }
         val out = StringBuilder()
         val reader =
             Thread {

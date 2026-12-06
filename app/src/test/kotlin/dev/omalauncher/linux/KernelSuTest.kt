@@ -143,4 +143,10 @@ class KernelSuTest {
         assertEquals(18, nr?.sinr)
         assertEquals("5G", nr?.type)
     }
+
+    @Test
+    fun execReturnsResultWithoutThrowingWhenSuMissing() {
+        val res = KernelSu.exec("true", timeoutSeconds = 1)
+        assertTrue(res.exitCode >= 0)
+    }
 }

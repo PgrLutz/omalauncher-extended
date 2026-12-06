@@ -158,7 +158,25 @@ class WindowManager : WindowManagerHooks {
         dy: Float,
         source: Int,
         steps: Int = 0,
-    ) = server.postInput { pointerAxis(dx, dy, source, steps) }
+        stepsX: Int = 0,
+    ) = server.postInput { pointerAxis(dx, dy, source, steps, stepsX) }
+
+    fun scrollAt(
+        hit: SurfaceHit?,
+        fallback: Surface?,
+        dx: Float,
+        dy: Float,
+        source: Int,
+        stepsY: Int = 0,
+        stepsX: Int = 0,
+    ) = server.postInput {
+        if (hit != null) {
+            if (pointerFocus !== hit.surface) pointerMotion(hit.surface, hit.x, hit.y)
+        } else if (pointerFocus == null && fallback != null && !fallback.destroyed) {
+            pointerMotion(fallback, 0f, 0f)
+        }
+        pointerAxis(dx, dy, source, stepsY, stepsX)
+    }
 
     fun wantsTouch(surface: Surface) = synchronized(server) { server.input.wantsTouch(surface) }
 

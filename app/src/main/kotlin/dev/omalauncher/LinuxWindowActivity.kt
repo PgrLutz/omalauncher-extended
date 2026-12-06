@@ -10,8 +10,10 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,6 +56,7 @@ import dev.omalauncher.ui.LeftToRight
 import dev.omalauncher.ui.WidgetAsks
 import dev.omalauncher.ui.Mono
 import dev.omalauncher.ui.Palette
+import dev.omalauncher.ui.dispatchWindowScroll
 import dev.omalauncher.ui.linuxWindowInput
 import dev.omalauncher.ui.terminal.NativeTerminalView
 import dev.omalauncher.ui.terminal.TerminalColors
@@ -69,6 +72,7 @@ class LinuxWindowActivity : InstantActivity() {
 
     private var terminal: TerminalWindows.Window? = null
     private var terminalView: NativeTerminalView? = null
+    private var windowSurfaceView: View? = null
 
     private var facesLoaded = false
     private val closeWhenEnded = { closeInstantly() }
@@ -82,7 +86,7 @@ class LinuxWindowActivity : InstantActivity() {
         }
         this.window = window
         setInstantContent {
-            LeftToRight { AppWindow(runtime, window) }
+            LeftToRight { AppWindow(runtime, window) { windowSurfaceView = it } }
             BackHandler { backInstantly() }
             LaunchedEffect(window) {
                 snapshotFlow { window in runtime.wm.appWindows }.first { !it }
@@ -210,6 +214,7 @@ class LinuxWindowActivity : InstantActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        windowSurfaceView = null
         terminal?.let { t ->
             if (runtime.keyboard.target === terminalView) runtime.keyboard.target = null
             if (t.onEnd === closeWhenEnded) t.onEnd = null
@@ -236,6 +241,12 @@ class LinuxWindowActivity : InstantActivity() {
         }
         if (runtime.keyboard.handle(event)) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val w = window
+        if (w != null && dispatchWindowScroll(runtime.wm, w, event, windowSurfaceView)) return true
+        return super.dispatchGenericMotionEvent(event)
     }
 
     /** Android sends the lift of keys held as the window goes, like Super, elsewhere. */
@@ -285,6 +296,7 @@ internal fun taskIcon(
 private fun AppWindow(
     runtime: Runtime,
     window: XdgToplevel,
+    onSurfaceView: (View?) -> Unit = {},
 ) {
     var sink by remember { mutableStateOf<KeyboardSink?>(null) }
     var surfaceView by remember { mutableStateOf<WindowSurfaceView?>(null) }
@@ -303,7 +315,7 @@ private fun AppWindow(
         )
         // A SurfaceView that changes size shows its last frame stretched until the next one.
         AndroidView(
-            factory = { context -> WindowSurfaceView(context, runtime, window).also { surfaceView = it } },
+            factory = { context -> WindowSurfaceView(context, runtime, window).also { surfaceView = it; onSurfaceView(it) } },
             update = { it.background = background },
             modifier = Modifier.fillMaxSize(),
         )

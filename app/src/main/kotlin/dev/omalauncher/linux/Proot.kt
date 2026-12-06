@@ -62,8 +62,10 @@ class Proot(
         prefs.edit().putBoolean(KSU_CHROOT, on).apply()
         if (on) {
             thread(name = "ksu-grant", isDaemon = true) {
-                installChrootScript()
-                if (KernelSu.available(force = true)) KernelSu.grantAppPrivileges(context.packageName)
+                runCatching {
+                    installChrootScript()
+                    if (KernelSu.available(force = true)) KernelSu.grantAppPrivileges(context.packageName)
+                }.onFailure { Log.w("proot", "ksu-grant", it) }
             }
         }
     }
@@ -139,12 +141,14 @@ class Proot(
         installChrootScript()
         val useKsu = ksuChroot && KernelSu.chrootCapable(force = true)
         if (useKsu) {
-            thread(name = "ksu-grant", isDaemon = true) { KernelSu.grantAppPrivileges(context.packageName) }
-            clearContents(tmpDir)
-            clearContents(runtimeDir)
+            thread(name = "ksu-grant", isDaemon = true) {
+                runCatching { KernelSu.grantAppPrivileges(context.packageName) }.onFailure { Log.w("proot", "ksu-grant", it) }
+            }
+            clearContentsRootSafe(tmpDir)
+            clearContentsRootSafe(runtimeDir)
         } else {
             discardTmp()
-            LauncherData.deleteTree(runtimeDir)
+            clearContents(runtimeDir)
             runtimeDir.mkdirs()
         }
         // proot skips a bind whose host directory is missing, and the guest would then write into the rootfs.
@@ -155,16 +159,18 @@ class Proot(
         }
         // Its mount point, so / lists it; Android 10 has none (an empty one is all that's left there).
         if (rootfs.isDirectory) storageMount.let { if (PhoneStorage.supported()) it.mkdirs() else it.delete() }
-        releasePacman()
+        runCatching { releasePacman() }.onFailure { Log.w("proot", "releasePacman", it) }
         // An empty stand-in, so fontconfig lists the bound font when it reads the directory.
         if (rootfs.isDirectory) {
-            val stub = File(rootfs, GUEST_CJK_FONT.removePrefix("/"))
-            if (cjkFont.isFile) {
-                stub.parentFile?.mkdirs()
-                stub.createNewFile()
-            } else {
-                stub.delete()
-            }
+            runCatching {
+                val stub = File(rootfs, GUEST_CJK_FONT.removePrefix("/"))
+                if (cjkFont.isFile) {
+                    stub.parentFile?.mkdirs()
+                    if (!stub.exists()) stub.createNewFile()
+                } else {
+                    stub.delete()
+                }
+            }.onFailure { Log.w("proot", "cjk font stub", it) }
         }
         for (sub in listOf("devices/system/cpu", "class", "block", "bus", "dev", "fs", "kernel")) File(sysDir, sub).mkdirs()
         // The stand-in was bound over /usr/bin/bwrap, which left proot's empty mount point there; no package owned
@@ -189,7 +195,9 @@ class Proot(
 
     private fun discardTmp() {
         discardedTmp.mkdirs()
-        if (tmpDir.exists() && !tmpDir.renameTo(File(discardedTmp, System.nanoTime().toString()))) LauncherData.deleteTree(tmpDir)
+        if (tmpDir.exists() && !tmpDir.renameTo(File(discardedTmp, System.nanoTime().toString()))) {
+            runCatching { LauncherData.deleteTree(tmpDir) }
+        }
         tmpDir.mkdirs()
         thread(name = "tmp-discard", isDaemon = true) {
             runCatching { LauncherData.deleteTree(discardedTmp) }.onFailure { Log.w("proot", "old /tmp", it) }
@@ -217,6 +225,17 @@ class Proot(
             }
             chrootScript.setExecutable(true, false)
         }.onFailure { Log.w("proot", "enter_chroot.sh", it) }
+    }
+
+    private fun clearContentsRootSafe(dir: File) {
+        dir.mkdirs()
+        val path = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+        val filesRoot = runCatching { filesDir.canonicalPath }.getOrDefault(filesDir.absolutePath)
+        if (path.startsWith("$filesRoot/") && path != filesRoot && KernelSu.available()) {
+            val q = shellQuote(path)
+            KernelSu.exec("find $q -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true", timeoutSeconds = 10)
+        }
+        clearContents(dir)
     }
 
     private fun clearContents(dir: File) {

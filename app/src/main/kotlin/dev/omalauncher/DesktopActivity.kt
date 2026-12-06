@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.PointerIcon as AndroidPointerIcon
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -56,12 +57,14 @@ import dev.omalauncher.ui.Mono
 import dev.omalauncher.ui.Palette
 import dev.omalauncher.ui.TextSize
 import dev.omalauncher.ui.applySystemBars
+import dev.omalauncher.ui.dispatchWindowScroll
 import dev.omalauncher.ui.linuxWindowInput
 import dev.omalauncher.wayland.WindowRenderer
 import dev.omalauncher.wayland.XdgToplevel
 
 class DesktopActivity : ComponentActivity() {
     private val runtime get() = (application as App).runtime
+    private var surfaceView: DesktopSurfaceView? = null
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
@@ -184,7 +187,7 @@ class DesktopActivity : ComponentActivity() {
                 modifier = Modifier.size(1.dp),
             )
             AndroidView(
-                factory = { ctx -> DesktopSurfaceView(ctx, runtime, toplevel, displayId, refreshHz) },
+                factory = { ctx -> DesktopSurfaceView(ctx, runtime, toplevel, displayId, refreshHz).also { surfaceView = it } },
                 update = {
                     it.background = background
                     it.setRefreshRate(refreshHz)
@@ -250,10 +253,17 @@ class DesktopActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        surfaceView = null
         if (isFinishing) {
             runtime.desktop.onCloseActivity = null
             if (runtime.desktop.running) runtime.desktop.stop()
         }
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val toplevel = runtime.desktop.window
+        if (toplevel != null && dispatchWindowScroll(runtime.wm, toplevel, event, surfaceView)) return true
+        return super.dispatchGenericMotionEvent(event)
     }
 
     @SuppressLint("RestrictedApi")

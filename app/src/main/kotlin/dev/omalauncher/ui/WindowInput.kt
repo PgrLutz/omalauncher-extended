@@ -1,5 +1,7 @@
 package dev.omalauncher.ui
 
+import android.view.MotionEvent
+import android.view.View
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -19,6 +21,26 @@ import dev.omalauncher.wayland.XdgToplevel
 import kotlin.math.roundToInt
 
 private const val WHEEL_STEP = 15f
+
+internal fun discreteWheelSteps(delta: Float): Int =
+    if (delta == 0f) 0 else delta.roundToInt().takeIf { it != 0 } ?: if (delta > 0f) 1 else -1
+
+fun dispatchWindowScroll(
+    wm: WindowManager,
+    window: XdgToplevel,
+    event: MotionEvent,
+    surfaceView: View? = null,
+): Boolean {
+    if (event.actionMasked != MotionEvent.ACTION_SCROLL) return false
+    val dx = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+    val dy = -event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+    if (dx == 0f && dy == 0f) return false
+    val loc = IntArray(2)
+    surfaceView?.getLocationInWindow(loc)
+    val hit = window.hitTest(event.x - loc[0], event.y - loc[1])
+    wm.scrollAt(hit, window.surface, dx * WHEEL_STEP, dy * WHEEL_STEP, AXIS_SOURCE_WHEEL, discreteWheelSteps(dy), discreteWheelSteps(dx))
+    return true
+}
 
 fun Modifier.linuxWindowInput(
     wm: WindowManager,
@@ -44,7 +66,7 @@ private suspend fun PointerInputScope.handlePointer(
     while (true) {
         val event = awaitPointerEvent()
         val change = event.changes.firstOrNull() ?: continue
-        if (change.type == PointerType.Mouse) {
+        if (change.type == PointerType.Mouse || event.type == PointerEventType.Scroll) {
             mouseButtons = handleMouse(wm, window, event, mouseButtons)
             change.consume()
             continue
@@ -136,8 +158,9 @@ private fun handleMouse(
             return previousButtons
         }
         PointerEventType.Scroll -> {
+            val hit = window.hitTest(change.position.x, change.position.y)
             val d = change.scrollDelta
-            wm.scroll(d.x * WHEEL_STEP, d.y * WHEEL_STEP, AXIS_SOURCE_WHEEL, d.y.roundToInt())
+            wm.scrollAt(hit, window.surface, d.x * WHEEL_STEP, d.y * WHEEL_STEP, AXIS_SOURCE_WHEEL, discreteWheelSteps(d.y), discreteWheelSteps(d.x))
             return previousButtons
         }
         else -> Unit

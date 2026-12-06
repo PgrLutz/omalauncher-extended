@@ -374,8 +374,9 @@ class Runtime(
         setService(true)
         withContext(Dispatchers.IO) {
             if (!prepared) {
-                proot.prepare()
-                prepared = true
+                runCatching { proot.prepare() }
+                    .onSuccess { prepared = true }
+                    .onFailure { Log.e(TAG, "proot.prepare failed", it) }
             }
         }
         work()
