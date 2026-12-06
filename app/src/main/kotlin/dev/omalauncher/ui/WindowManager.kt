@@ -93,13 +93,16 @@ class WindowManager : WindowManagerHooks {
         height: Int,
         displayScale: Int = 0,
         displayId: Int = 0,
+        force: Boolean = false,
     ) {
+        val scaleChanged = window.displayScale != displayScale
+        val displayChanged = window.displayId != displayId
         window.displayScale = displayScale
         window.displayId = displayId
         sizes[window] = width to height
         synchronized(server) {
-            window.surface.updateOutput(displayId != 0)
-            configure(window)
+            val outputChanged = window.surface.updateOutput(displayId != 0)
+            configure(window, force || scaleChanged || displayChanged || outputChanged)
         }
     }
 
@@ -136,10 +139,13 @@ class WindowManager : WindowManagerHooks {
 
     private fun scaleOf(window: XdgToplevel) = window.displayScale.takeIf { it > 0 } ?: scale
 
-    private fun configure(window: XdgToplevel) {
+    private fun configure(
+        window: XdgToplevel,
+        force: Boolean = false,
+    ) {
         val (w, h) = sizes[window] ?: return
         val s = scaleOf(window)
-        window.configure((w / s).coerceAtLeast(1), (h / s).coerceAtLeast(1), window === focused)
+        window.configure((w / s).coerceAtLeast(1), (h / s).coerceAtLeast(1), window === focused, force)
     }
 
     fun pointerMove(hit: SurfaceHit?) = server.postInput { pointerMotion(hit?.surface, hit?.x ?: 0f, hit?.y ?: 0f) }

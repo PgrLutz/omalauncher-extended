@@ -23,17 +23,15 @@ object DesktopFirstPolicyHook {
                     if (comp.packageName == PKG) {
                         val cls = comp.className
                         when {
-                            cls.endsWith("SecondaryHomeActivity") -> param.setResult(false)
+                            cls.endsWith("MainActivity") || cls.endsWith("SecondaryHomeActivity") -> param.setResult(false)
                             cls.endsWith("DesktopActivity") -> {
                                 when {
                                     cfg.desktopMode == "windowed-sway" -> param.setResult(true)
                                     cfg.respectSwayFullscreen -> param.setResult(false)
                                 }
                             }
-                            cls.endsWith("LinuxWindowActivity") ||
-                                cls.endsWith("TerminalWindow") ||
-                                cls.endsWith("BtopWindow") -> {
-                                if (cfg.desktopMode == "hybrid") {
+                            DesktopCompatPolicyHook.isAllowedDesktopActivity(cls, cfg) -> {
+                                if (cfg.desktopMode == "hybrid" || cfg.desktopMode == "windowed-sway") {
                                     param.setResult(true)
                                 }
                             }

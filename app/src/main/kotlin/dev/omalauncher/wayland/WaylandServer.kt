@@ -63,6 +63,9 @@ class WaylandServer(
     var externalOutput = OutputInfo(1920, 1080, 1, 597, 336, "External")
         private set
 
+    @Volatile
+    var pendingDesktopExternal = false
+
     private val inputThread = Executors.newSingleThreadExecutor { Thread(it, "wl-input") }
 
     fun postInput(block: Input.() -> Unit) = inputThread.execute { synchronized(this) { input.block() } }

@@ -79,6 +79,7 @@ class DesktopManager(
     private var expectedSize = 1920 to 1080
     private var generation = 0
     private var freeformStagger = 0
+    private var surfaceSyncedForWindow: XdgToplevel? = null
 
     @Volatile
     private var swayForeground = false
@@ -197,7 +198,11 @@ class DesktopManager(
         val dispId = activeDisplayId
         scope.launch(Dispatchers.IO) {
             val cmd =
-                "if [ -d /data/adb/omalauncher-bridge ]; then " +
+                "setprop persist.wm.debug.oma.mode '$curMode' 2>/dev/null || true; " +
+                    "setprop persist.wm.debug.oma.sway_active '$isSwayRunning' 2>/dev/null || true; " +
+                    "setprop persist.wm.debug.oma.sway_fg '$isSwayFront' 2>/dev/null || true; " +
+                    "setprop persist.wm.debug.oma.ext_id '$dispId' 2>/dev/null || true; " +
+                    "if [ -d /data/adb/omalauncher-bridge ]; then " +
                     "tmp=/data/adb/omalauncher-bridge/.state.tmp; " +
                     "printf 'desktop_mode=%s\\nsway_active=%s\\nsway_foreground=%s\\nexternal_display_id=%s\\n' " +
                     "'$curMode' '$isSwayRunning' '$isSwayFront' '$dispId' > \"\$tmp\" && " +
@@ -217,6 +222,13 @@ class DesktopManager(
     fun unregisterForegroundHost(activity: Activity) {
         if (foregroundHost?.second?.get() === activity) foregroundHost = null
     }
+
+    fun activeExternalHostDisplayId(): Int =
+        foregroundHost
+            ?.takeIf { (d, ref) ->
+                d != Display.DEFAULT_DISPLAY &&
+                    ref.get()?.let { !it.isFinishing && !it.isDestroyed } == true
+            }?.first ?: Display.DEFAULT_DISPLAY
 
     fun setMode(value: String) {
         val normalized = normalizeMode(value)
@@ -270,11 +282,12 @@ class DesktopManager(
             }.getOrDefault(emptyList())
         externalDisplays = displays
         displays.firstOrNull()?.let { d ->
+            val hostScale = hostScaleFor(computeScale(style.style[Style.DESKTOP_SCALE], d.width, d.height))
             server.updateExternalOutput(
                 OutputInfo(
                     widthPx = d.width,
                     heightPx = d.height,
-                    scale = scaleFor(d.width, d.height),
+                    scale = hostScale,
                     physicalWidthMm = (d.width / 3.2f).roundToInt().coerceAtLeast(100),
                     physicalHeightMm = (d.height / 3.2f).roundToInt().coerceAtLeast(100),
                     name = d.name,
@@ -320,16 +333,40 @@ class DesktopManager(
         onStyleChanged()
     }
 
+    private fun phoneDensityFor(displayId: Int): Float =
+        if (displayId == Display.DEFAULT_DISPLAY) context.resources.displayMetrics.density else 0f
+
+    private fun syncExternalOutput(
+        displayId: Int,
+        widthPx: Int,
+        heightPx: Int,
+        hostScale: Int,
+    ) {
+        if (displayId == Display.DEFAULT_DISPLAY || widthPx <= 0 || heightPx <= 0) return
+        val name = externalDisplays.firstOrNull { it.id == displayId }?.name ?: "External"
+        server.updateExternalOutput(
+            OutputInfo(
+                widthPx = widthPx,
+                heightPx = heightPx,
+                scale = hostScale.coerceIn(1, 3),
+                physicalWidthMm = (widthPx / 3.2f).roundToInt().coerceAtLeast(100),
+                physicalHeightMm = (heightPx / 3.2f).roundToInt().coerceAtLeast(100),
+                name = name,
+            ),
+        )
+    }
+
     fun onStyleChanged() {
         if (!running && !starting) return
         val (w, h) = expectedSize
-        val eff = computeScale(style.style[Style.DESKTOP_SCALE], w, h)
+        val eff = computeScale(style.style[Style.DESKTOP_SCALE], w, h, phoneDensityFor(activeDisplayId))
         val host = hostScaleFor(eff)
         val sway = swayScaleFor(eff)
         activeEffectiveScale = eff
         activeScale = host
         activeSwayScale = sway
-        window?.let { wm.applyAppLayout(it, w, h, host, activeDisplayId) }
+        syncExternalOutput(activeDisplayId, w, h, host)
+        window?.let { wm.applyAppLayout(it, w, h, host, activeDisplayId, force = true) }
         updateRefreshTarget(activeDisplayId)
         applySwayOutputLive(sway)
     }
@@ -353,14 +390,28 @@ class DesktopManager(
         File(dir, "sway.output").writeText("output * scale ${formatScale(swayScale)}\n")
     }
 
-    private fun applySwayOutputLive(swayScale: Double) {
+    private fun applySwayOutputLive(
+        swayScale: Double,
+        waitForSocket: Boolean = false,
+    ) {
         if (!isLinuxRunning()) return
         val formatted = formatScale(swayScale)
         scope.launch(Dispatchers.IO) {
             runCatching { writeSwayOutputConfig(swayScale) }
-            runCatching {
-                proot.run("for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" \"output * scale $formatted\" 2>/dev/null; done; true")
-            }
+            val cmd =
+                if (waitForSocket) {
+                    "i=0; while [ \"\$i\" -lt 25 ]; do " +
+                        "applied=0; " +
+                        "for s in /run/user/0/sway-ipc.*.sock; do " +
+                        "if [ -S \"\$s\" ] && swaymsg -s \"\$s\" \"output * scale $formatted\" >/dev/null 2>&1; then applied=1; fi; " +
+                        "done; " +
+                        "[ \"\$applied\" -eq 1 ] && break; " +
+                        "i=\$((i+1)); sleep 0.2; " +
+                        "done; true"
+                } else {
+                    "for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" \"output * scale $formatted\" 2>/dev/null; done; true"
+                }
+            runCatching { proot.run(cmd) }
         }
     }
 
@@ -383,7 +434,7 @@ class DesktopManager(
         val targetId = chosen?.id ?: Display.DEFAULT_DISPLAY
         val targetW = chosen?.width ?: context.resources.displayMetrics.widthPixels.coerceAtLeast(1280)
         val targetH = chosen?.height ?: context.resources.displayMetrics.heightPixels.coerceAtLeast(720)
-        val eff = computeScale(style.style[Style.DESKTOP_SCALE], targetW, targetH)
+        val eff = computeScale(style.style[Style.DESKTOP_SCALE], targetW, targetH, phoneDensityFor(targetId))
         val hostScale = hostScaleFor(eff)
         val swayScale = swayScaleFor(eff)
         updateRefreshTarget(targetId)
@@ -407,6 +458,8 @@ class DesktopManager(
             activeEffectiveScale = eff
             activeScale = hostScale
             activeSwayScale = swayScale
+            server.pendingDesktopExternal = (targetId != Display.DEFAULT_DISPLAY)
+            syncExternalOutput(targetId, targetW, targetH, hostScale)
             launchActivity(targetId)
             applySwayOutputLive(swayScale)
             syncBridgeState()
@@ -418,6 +471,9 @@ class DesktopManager(
         activeScale = hostScale
         activeSwayScale = swayScale
         expectedSize = targetW to targetH
+        server.pendingDesktopExternal = (targetId != Display.DEFAULT_DISPLAY)
+        surfaceSyncedForWindow = null
+        syncExternalOutput(targetId, targetW, targetH, hostScale)
         starting = true
         running = true
         lastError = null
@@ -444,6 +500,8 @@ class DesktopManager(
                     lastError = tail.lastOrNull()?.take(160) ?: "sway exited ($code)"
                 }
                 window = null
+                surfaceSyncedForWindow = null
+                server.pendingDesktopExternal = false
                 starting = false
                 running = false
                 swayForeground = false
@@ -466,6 +524,8 @@ class DesktopManager(
         generation++
         val w = window
         window = null
+        surfaceSyncedForWindow = null
+        server.pendingDesktopExternal = false
         starting = false
         running = false
         swayForeground = false
@@ -506,9 +566,10 @@ class DesktopManager(
         window = toplevel
         starting = false
         val (w, h) = expectedSize
-        wm.applyAppLayout(toplevel, w, h, activeScale, activeDisplayId)
+        syncExternalOutput(activeDisplayId, w, h, activeScale)
+        wm.applyAppLayout(toplevel, w, h, activeScale, activeDisplayId, force = true)
         wm.focus(toplevel)
-        main.postDelayed({ if (window === toplevel) applySwayOutputLive(activeSwayScale) }, 350L)
+        applySwayOutputLive(activeSwayScale, waitForSocket = true)
         return true
     }
 
@@ -516,6 +577,8 @@ class DesktopManager(
     fun release(toplevel: XdgToplevel) {
         if (window !== toplevel) return
         window = null
+        surfaceSyncedForWindow = null
+        server.pendingDesktopExternal = false
         starting = false
         running = false
         onCloseActivity?.invoke()
@@ -530,17 +593,20 @@ class DesktopManager(
         if (displayId != Display.DEFAULT_DISPLAY || activeDisplayId == Display.DEFAULT_DISPLAY) {
             activeDisplayId = displayId
         }
-        val eff = computeScale(style.style[Style.DESKTOP_SCALE], widthPx, heightPx)
+        val eff = computeScale(style.style[Style.DESKTOP_SCALE], widthPx, heightPx, phoneDensityFor(activeDisplayId))
         val host = hostScaleFor(eff)
         val sway = swayScaleFor(eff)
         val swayChanged = abs(sway - activeSwayScale) > 0.01
+        val firstForWindow = window != null && surfaceSyncedForWindow !== window
+        if (firstForWindow) surfaceSyncedForWindow = window
         activeEffectiveScale = eff
         activeScale = host
         activeSwayScale = sway
         expectedSize = widthPx to heightPx
         updateRefreshTarget(activeDisplayId)
-        window?.let { wm.applyAppLayout(it, widthPx, heightPx, host, activeDisplayId) }
-        if (swayChanged) applySwayOutputLive(sway)
+        syncExternalOutput(activeDisplayId, widthPx, heightPx, host)
+        window?.let { wm.applyAppLayout(it, widthPx, heightPx, host, activeDisplayId, force = firstForWindow || swayChanged) }
+        if (swayChanged || firstForWindow) applySwayOutputLive(sway, waitForSocket = firstForWindow)
     }
 
     fun launchActivity(targetDisplayId: Int) {
@@ -595,7 +661,7 @@ class DesktopManager(
                 ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 ?: return false
         val launchBounds =
-            if (targetId != Display.DEFAULT_DISPLAY && mode == MODE_HYBRID) {
+            if (targetId != Display.DEFAULT_DISPLAY && (mode == MODE_HYBRID || mode == MODE_WINDOWED_SWAY)) {
                 externalFreeformBounds(targetId, full = false)
             } else {
                 null
@@ -695,7 +761,7 @@ class DesktopManager(
     companion object {
         private const val TAG = "desktop"
 
-        val SCALE_PRESETS = listOf(0.0, 1.0, 1.25, 1.5, 1.75, 2.0)
+        val SCALE_PRESETS = listOf(0.0, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
 
         const val MODE_SWAY = "sway"
         const val MODE_WINDOWED_SWAY = "windowed-sway"
@@ -721,8 +787,16 @@ class DesktopManager(
             configured: Double,
             widthPx: Int,
             heightPx: Int,
+            phoneDensity: Float = 0f,
         ): Double {
             if (configured >= 0.5 && configured <= 3.0) return configured
+            if (phoneDensity > 0f) {
+                return when {
+                    phoneDensity >= 2.5f -> 2.5
+                    phoneDensity >= 1.75f -> 2.0
+                    else -> 1.5
+                }
+            }
             val maxDim = maxOf(widthPx, heightPx)
             return when {
                 maxDim >= 2880 -> 2.0

@@ -199,7 +199,12 @@ class Surface(
         children.forEach { it.applyPosition() }
         if (!enteredOutput) {
             enteredOutput = true
-            val external = client.server.toplevelOf(this)?.let { it.displayId != 0 } ?: false
+            val toplevel = client.server.toplevelOf(this)
+            val external =
+                toplevel?.let {
+                    it.displayId != 0 ||
+                        ((it.appId == "wlroots" || it.title.startsWith("wlroots")) && client.server.pendingDesktopExternal)
+                } ?: false
             activeExternal = external
             client.server.outputsOf(client, external).forEach { send(event(0).obj(it.id)) }
         }
@@ -257,9 +262,10 @@ class Surface(
         old?.free()
     }
 
-    fun updateOutput(external: Boolean) {
-        if (destroyed) return
-        if (!enteredOutput || activeExternal != external) {
+    fun updateOutput(external: Boolean): Boolean {
+        if (destroyed) return false
+        val changed = !enteredOutput || activeExternal != external
+        if (changed) {
             if (enteredOutput) {
                 client.server.outputsOf(client, activeExternal).forEach { send(event(1).obj(it.id)) }
             }
@@ -268,6 +274,7 @@ class Surface(
             client.server.outputsOf(client, external).forEach { send(event(0).obj(it.id)) }
         }
         children.forEach { it.surface.updateOutput(external) }
+        return changed
     }
 
     fun flushFrames(timeMs: Int) {

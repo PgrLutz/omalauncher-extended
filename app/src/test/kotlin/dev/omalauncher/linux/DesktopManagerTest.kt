@@ -16,6 +16,16 @@ class DesktopManagerTest {
     }
 
     @Test
+    fun phoneAutoScaleAndExtendedPresetsWork() {
+        assertEquals(2.5, DesktopManager.computeScale(0.0, 1344, 2992, phoneDensity = 3.0f), 0.001)
+        assertEquals(2.0, DesktopManager.computeScale(0.0, 1080, 2400, phoneDensity = 2.0f), 0.001)
+        assertEquals(1.5, DesktopManager.computeScale(0.0, 720, 1600, phoneDensity = 1.5f), 0.001)
+        assertEquals(1.75, DesktopManager.computeScale(1.75, 1344, 2992, phoneDensity = 3.0f), 0.001)
+        assertTrue(2.5 in DesktopManager.SCALE_PRESETS)
+        assertTrue(3.0 in DesktopManager.SCALE_PRESETS)
+    }
+
+    @Test
     fun explicitAndSplitScalingWork() {
         assertEquals(1.5, DesktopManager.computeScale(1.5, 1920, 1080), 0.001)
         assertEquals(1, DesktopManager.hostScaleFor(1.25))

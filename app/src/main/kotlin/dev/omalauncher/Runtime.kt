@@ -294,10 +294,12 @@ class Runtime(
             val window = wm.windowByHandle(handle)
             val name = window?.let { displayName(it.appId, it.title) }
             val targetDisplay =
-                if (desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID) {
-                    desktop.externalDisplays.firstOrNull()?.id ?: Display.DEFAULT_DISPLAY
-                } else {
-                    Display.DEFAULT_DISPLAY
+                when {
+                    desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID ->
+                        desktop.externalDisplays.firstOrNull()?.id ?: Display.DEFAULT_DISPLAY
+                    desktop.activeExternalHostDisplayId() != Display.DEFAULT_DISPLAY ->
+                        desktop.activeExternalHostDisplayId()
+                    else -> Display.DEFAULT_DISPLAY
                 }
             openWindowTask(name, agentOf(window?.appId.orEmpty(), name), "omarchy://window/$handle", targetDisplay)
         }
