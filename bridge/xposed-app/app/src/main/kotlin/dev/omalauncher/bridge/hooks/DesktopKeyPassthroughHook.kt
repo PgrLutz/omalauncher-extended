@@ -108,7 +108,10 @@ object DesktopKeyPassthroughHook {
                     }.toBundle()
                 val token = Binder.clearCallingIdentity()
                 try {
-                    val user0 = runCatching { XposedHelpers.callStaticMethod(UserHandle::class.java, "of", 0) as? UserHandle }.getOrNull()
+                    val user0 =
+                        runCatching {
+                            UserHandle::class.java.getMethod("of", Int::class.javaPrimitiveType).invoke(null, 0) as? UserHandle
+                        }.getOrNull()
                     val sent =
                         user0 != null &&
                             runCatching {
