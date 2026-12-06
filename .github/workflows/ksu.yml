@@ -173,10 +173,12 @@ jobs:
             release-files/omalauncher-ksu.apk \
             release-files/omalauncher-bridge-ksu.zip \
             release-files/omalauncher-bridge-lsposed.apk \
+            --repo "${{ github.repository }}" \
             --title "Omalauncher KSU + Bridge ${GITHUB_REF_NAME}" \
             --generate-notes || \
             gh release upload "${GITHUB_REF_NAME}" \
               release-files/omalauncher-ksu.apk \
               release-files/omalauncher-bridge-ksu.zip \
               release-files/omalauncher-bridge-lsposed.apk \
+              --repo "${{ github.repository }}" \
               --clobber
