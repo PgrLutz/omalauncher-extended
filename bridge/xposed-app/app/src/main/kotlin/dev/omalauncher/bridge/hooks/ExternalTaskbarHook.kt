@@ -1,6 +1,7 @@
 package dev.omalauncher.bridge.hooks
 
 import android.content.Context
+import android.os.Build
 import android.view.Display
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -70,6 +71,9 @@ object ExternalTaskbarHook {
 
     private fun displayIdOf(taskbarCtx: Any?): Int {
         val ctx = runCatching { XposedHelpers.getObjectField(taskbarCtx, "mWindowContext") as? Context }.getOrNull() ?: return Display.DEFAULT_DISPLAY
-        return runCatching { ctx.displayId }.getOrDefault(Display.DEFAULT_DISPLAY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { ctx.display?.displayId }.getOrNull()?.let { return it }
+        }
+        return runCatching { XposedHelpers.callMethod(ctx, "getDisplayId") as? Int }.getOrNull() ?: Display.DEFAULT_DISPLAY
     }
 }
