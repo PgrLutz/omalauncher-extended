@@ -170,6 +170,7 @@ class Runtime(
             isLinuxRunning = { linux },
             ensureThemeRendered = themes::ensureDesktopTheme,
             scope = scope,
+            openHybridTerminal = { id -> terminal(null, context.getString(R.string.activity_terminal), displayId = id) },
         )
     }
 
@@ -739,7 +740,15 @@ class Runtime(
         if (builtInTerminal) {
             val runs = agent ?: AGENTS.firstOrNull { it.name == name }
             val window = terminalWindows.add(command, name, runs, terminalFont.sizeOf(command))
-            openWindowTask(name, runs, "omarchy://${TerminalWindows.HOST}/${window.id}", displayId)
+            val targetDisplay =
+                if (displayId != Display.DEFAULT_DISPLAY) {
+                    displayId
+                } else if (desktop.mode == dev.omalauncher.linux.DesktopManager.MODE_HYBRID && desktop.hybridActive) {
+                    desktop.externalDisplays.firstOrNull()?.id ?: Display.DEFAULT_DISPLAY
+                } else {
+                    Display.DEFAULT_DISPLAY
+                }
+            openWindowTask(name, runs, "omarchy://${TerminalWindows.HOST}/${window.id}", targetDisplay)
             return
         }
         val slug = if (agent == null || agent.name == name) name else "${agent.bin} $name"

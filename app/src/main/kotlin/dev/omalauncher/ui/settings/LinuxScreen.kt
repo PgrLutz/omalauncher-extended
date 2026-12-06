@@ -327,13 +327,14 @@ private fun DesktopRow(runtime: Runtime) {
     val ext = desktop.externalDisplays.firstOrNull()
     val installState = desktop.installState
     val running = desktop.running
+    val active = running || desktop.hybridActive
     val installed = desktop.installed
     val autoStart = runtime.style.style[Style.DESKTOP_AUTO_START]
     val scalePref = runtime.style.style[Style.DESKTOP_SCALE]
     val hzPref = runtime.style.style[Style.DESKTOP_REFRESH_RATE]
     val hzOptions = desktop.availableRefreshRates(ext)
     val effectiveHz =
-        if (running) {
+        if (active) {
             desktop.activeRefreshRate.roundToInt()
         } else {
             ext?.let { DesktopManager.pickMode(it, hzPref)?.refreshRate?.roundToInt() ?: it.refreshRate.roundToInt() }
@@ -344,9 +345,9 @@ private fun DesktopRow(runtime: Runtime) {
     val status =
         when {
             installState is JobState.Working -> stringResource(R.string.linux_job_working, stringResource(installState.action))
-            running && ext != null && desktop.activeDisplayId == ext.id ->
+            active && ext != null && desktop.activeDisplayId == ext.id ->
                 stringResource(R.string.linux_desktop_running_hdmi, ext.name, ext.width, ext.height, effectiveHz, activeScaleText)
-            running -> stringResource(R.string.linux_desktop_running_phone, activeScaleText)
+            active -> stringResource(R.string.linux_desktop_running_phone, activeScaleText)
             !installed -> stringResource(R.string.linux_desktop_not_installed)
             desktop.lastError != null -> desktop.lastError.orEmpty()
             ext != null -> stringResource(R.string.linux_desktop_connected, ext.name, ext.width, ext.height, effectiveHz)
@@ -354,7 +355,7 @@ private fun DesktopRow(runtime: Runtime) {
         }
     val statusColor =
         when {
-            running -> Palette.green
+            active -> Palette.green
             desktop.lastError != null || installState is JobState.Failed -> Palette.red
             ext != null && installed -> Palette.accent
             else -> Palette.muted
@@ -368,12 +369,12 @@ private fun DesktopRow(runtime: Runtime) {
             val passed = Modifier.takesPassedKeys().passesKeys()
             when {
                 installState is JobState.Working -> {}
-                !installed -> BracketAction(stringResource(R.string.linux_desktop_install), Palette.accent, passed, desktop::installPackages)
-                running -> BracketAction(stringResource(R.string.linux_stop), Palette.red, passed, desktop::stop)
+                !installed && desktop.mode != DesktopManager.MODE_HYBRID -> BracketAction(stringResource(R.string.linux_desktop_install), Palette.accent, passed, desktop::installPackages)
+                active -> BracketAction(stringResource(R.string.linux_stop), Palette.red, passed, desktop::stop)
                 else -> BracketAction(stringResource(R.string.linux_start), Palette.accent, passed) { desktop.start() }
             }
         }
-        if (installed) {
+        if (installed || desktop.mode == DesktopManager.MODE_HYBRID) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 BracketAction(
                     stringResource(if (autoStart) R.string.linux_desktop_auto_on else R.string.linux_desktop_auto_off),

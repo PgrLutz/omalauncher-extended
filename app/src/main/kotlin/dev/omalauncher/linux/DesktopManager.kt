@@ -72,6 +72,7 @@ class DesktopManager(
     private val isLinuxRunning: () -> Boolean,
     private val ensureThemeRendered: () -> Unit,
     private val scope: CoroutineScope,
+    private val openHybridTerminal: (displayId: Int) -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val displayManager = context.getSystemService(DisplayManager::class.java)
@@ -108,6 +109,9 @@ class DesktopManager(
         private set
 
     var running by mutableStateOf(false)
+        private set
+
+    var hybridActive by mutableStateOf(false)
         private set
 
     var starting by mutableStateOf(false)
@@ -165,6 +169,9 @@ class DesktopManager(
                 if (running && activeDisplayId == displayId && displayId != Display.DEFAULT_DISPLAY) {
                     Log.i(TAG, "external display disconnected ($displayId), stopping desktop")
                     stop()
+                } else if (hybridActive && activeDisplayId == displayId && displayId != Display.DEFAULT_DISPLAY) {
+                    hybridActive = false
+                    syncBridgeState()
                 }
             }
 
@@ -232,6 +239,7 @@ class DesktopManager(
 
     fun setMode(value: String) {
         val normalized = normalizeMode(value)
+        if (normalized != MODE_HYBRID) hybridActive = false
         style.update { it.with(Style.DESKTOP_MODE, normalized) }
         syncBridgeState()
     }
@@ -443,16 +451,20 @@ class DesktopManager(
             activeEffectiveScale = eff
             activeScale = hostScale
             activeSwayScale = swayScale
+            expectedSize = targetW to targetH
             lastError = null
+            hybridActive = true
             val configuredMax = style.style[Style.DESKTOP_MAX_TASKS]
             if (configuredMax > 0) applyMaxTasksIfRoot(configuredMax)
             syncBridgeState()
+            openHybridTerminal(targetId)
             return true
         }
         if (!recheckInstalled()) {
             lastError = context.getString(R.string.linux_desktop_not_installed)
             return false
         }
+        hybridActive = false
         if (running && window != null) {
             activeDisplayId = targetId
             activeEffectiveScale = eff
@@ -523,16 +535,18 @@ class DesktopManager(
     fun stop() {
         generation++
         val w = window
+        val wasRunning = running
         window = null
         surfaceSyncedForWindow = null
         server.pendingDesktopExternal = false
         starting = false
         running = false
+        hybridActive = false
         swayForeground = false
         syncBridgeState()
         if (w != null) wm.close(w)
         onCloseActivity?.invoke()
-        if (isLinuxRunning()) {
+        if ((wasRunning || w != null) && isLinuxRunning()) {
             scope.launch(Dispatchers.IO) {
                 runCatching {
                     proot.run("for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" exit 2>/dev/null; done; pkill -x waybar 2>/dev/null; pkill -x mako 2>/dev/null; pkill -x sway 2>/dev/null; pkill -x awww-daemon 2>/dev/null; true")
@@ -708,6 +722,7 @@ class DesktopManager(
             mapOf(
                 "installed" to bool(installed),
                 "running" to bool(running),
+                "hybridActive" to bool(hybridActive),
                 "starting" to bool(starting),
                 "mode" to Str(mode),
                 "maxTasks" to Num(style.style[Style.DESKTOP_MAX_TASKS].toDouble()),
