@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
@@ -230,6 +231,23 @@ class Runtime(
     var linuxRestarting by mutableStateOf(false)
         private set
 
+    @Volatile
+    private var pendingAppDisplayId: Int = Display.DEFAULT_DISPLAY
+
+    @Volatile
+    private var pendingAppDisplayAt: Long = 0L
+
+    private fun noteLaunchDisplay(displayId: Int) {
+        pendingAppDisplayId = displayId
+        pendingAppDisplayAt = SystemClock.uptimeMillis()
+    }
+
+    private fun resolveAppDisplayId(): Int {
+        val fresh = SystemClock.uptimeMillis() - pendingAppDisplayAt <= 10_000L
+        if (fresh) return pendingAppDisplayId
+        return desktop.activeExternalHostDisplayId()
+    }
+
     private fun saveStopped(stopped: Boolean) {
         linuxStopped = stopped
         prefs.edit().putBoolean(LINUX_STOPPED, stopped).apply()
@@ -264,7 +282,7 @@ class Runtime(
             snapshotFlow { style.style[Style.AGENT_STATUS] }.drop(1).collect { agentStatus.styleChanged() }
         }
         scope.launch {
-            snapshotFlow { style.style[Style.DESKTOP_SCALE] to style.style[Style.DESKTOP_REFRESH_RATE] }.drop(1).collect { desktop.onStyleChanged() }
+            snapshotFlow { style.style[Style.DESKTOP_SCALE] }.drop(1).collect { desktop.onStyleChanged() }
         }
         androidApps.iconsFirst = {
             usage.recent.take(20).filter { it.startsWith("a:") }.mapTo(HashSet()) { it.substringAfter(':') } + widgets.shortcuts.items.mapNotNull(::androidKeyOf)
@@ -279,7 +297,7 @@ class Runtime(
                 false
             } else {
                 when (code) {
-                    KeyEvent.KEYCODE_ENTER -> true.also { terminal(null, "Terminal") }
+                    KeyEvent.KEYCODE_ENTER -> true.also { terminal(null, "Terminal", displayId = desktop.activeExternalHostDisplayId()) }
                     KeyEvent.KEYCODE_W -> wm.focused?.let { wm.close(it) } != null
                     else -> false
                 }
@@ -293,9 +311,7 @@ class Runtime(
             // Recents shows the activity's manifest label, not the task description's: hence the aliases in the manifest.
             val window = wm.windowByHandle(handle)
             val name = window?.let { displayName(it.appId, it.title) }
-            val targetDisplay =
-                desktop.preferredExternalDisplayId().takeIf { it != Display.DEFAULT_DISPLAY }
-                    ?: desktop.activeExternalHostDisplayId()
+            val targetDisplay = resolveAppDisplayId()
             openWindowTask(name, agentOf(window?.appId.orEmpty(), name), "omarchy://window/$handle", targetDisplay)
         }
     }
@@ -733,16 +749,10 @@ class Runtime(
         if (builtInTerminal) {
             val runs = agent ?: AGENTS.firstOrNull { it.name == name }
             val window = terminalWindows.add(command, name, runs, terminalFont.sizeOf(command))
-            val targetDisplay =
-                when {
-                    displayId != Display.DEFAULT_DISPLAY -> displayId
-                    desktop.activeExternalHostDisplayId() != Display.DEFAULT_DISPLAY ->
-                        desktop.activeExternalHostDisplayId()
-                    else -> Display.DEFAULT_DISPLAY
-                }
-            openWindowTask(name, runs, "omarchy://${TerminalWindows.HOST}/${window.id}", targetDisplay)
+            openWindowTask(name, runs, "omarchy://${TerminalWindows.HOST}/${window.id}", displayId)
             return
         }
+        noteLaunchDisplay(displayId)
         val slug = if (agent == null || agent.name == name) name else "${agent.bin} $name"
         val appId = "omarchy." + slug.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
         launchedNames[appId] = name
@@ -769,12 +779,13 @@ class Runtime(
         if (app.exec == VOICE_COMMAND) return openVoice(displayId = displayId)
         if (app.terminal) return terminal(app.exec, app.name, displayId = displayId)
         if (app.exec == TERMINAL_COMMAND && builtInTerminal) return terminal(null, app.name, displayId = displayId)
+        noteLaunchDisplay(displayId)
         // Single-instance apps exit on a second launch, showing nothing. Quickshell apps (App Finder) all share the
         // app_id org.quickshell; their window title is their name.
         wm.appWindows
             .firstOrNull { (it.appId.isNotEmpty() && app.matches(it.appId)) || it.title.equals(app.name, ignoreCase = true) }
             ?.let { if (bringToFront(it)) return }
-        launchApp(app.exec)
+        launchApp(app.exec, displayId)
     }
 
     fun showWindow(handle: String): Boolean =
@@ -905,7 +916,13 @@ class Runtime(
     ) = start(command, keepChildren = false, forceProot = false, dropUid = false, onExit = onExit)
 
     /** Some apps' commands only start the app and exit. */
-    fun launchApp(command: String) = start(command, keepChildren = true, forceProot = false, dropUid = true) {}
+    fun launchApp(
+        command: String,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+    ) {
+        noteLaunchDisplay(displayId)
+        start(command, keepChildren = true, forceProot = false, dropUid = true) {}
+    }
 
     private fun start(
         command: String,

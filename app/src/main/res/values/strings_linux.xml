@@ -178,7 +178,7 @@
     <string name="linux_desktop_starting">starting omarchy desktop…</string>
     <string name="linux_desktop_failed">desktop failed to start</string>
     <string name="linux_desktop_needs_linux">start linux first</string>
-    <string name="linux_desktop_not_installed">install sway, waybar, fuzzel and mako to launch a tiling desktop on HDMI</string>
+    <string name="linux_desktop_not_installed">install Omarchy Desktop packages to launch a fullscreen tiling desktop on HDMI</string>
     <string name="linux_desktop_running_hdmi">running on %1$s (%2$d×%3$d @ %4$dHz) · %5$sx</string>
     <string name="linux_desktop_running_phone">running on phone screen · %1$sx</string>
     <string name="linux_desktop_connected">HDMI ready · %1$s (%2$d×%3$d @ %4$dHz)</string>
@@ -188,10 +188,8 @@
     <string name="linux_desktop_auto_off">auto-start: off</string>
     <string name="linux_desktop_scale_auto">scale: auto</string>
     <string name="linux_desktop_scale_value">scale: %1$sx</string>
-    <string name="linux_desktop_hz_auto">hz: auto (%1$d)</string>
-    <string name="linux_desktop_hz_value">hz: %1$d</string>
-    <string name="linux_desktop_hint">Linux apps open directly on HDMI. Press Alt+Space for Spotlight (enable in Accessibility for global use), or open Linux Desktop for fullscreen Sway.</string>
-    <string name="linux_desktop_launcher_label">Linux Desktop</string>
+    <string name="linux_desktop_hint">Apps launched on HDMI open on HDMI; phone launches stay on phone. Press Alt+Space for Spotlight, Ctrl+Alt+K for Gboard, or open Omarchy Desktop for a fullscreen tiling desktop.</string>
+    <string name="linux_desktop_launcher_label">Omarchy Desktop</string>
     <string name="linux_desktop_shortcut_on">alt+space: on</string>
     <string name="linux_desktop_shortcut_off">alt+space: off</string>
     <string name="linux_desktop_overlay_on">overlay: on</string>
@@ -199,10 +197,9 @@
     <string name="linux_desktop_shortcut_desc">Opens Omalauncher Spotlight when you press Alt+Space on a hardware keyboard. Reads no screen content.</string>
     <string name="linux_desktop_max_tasks_auto">max windows: system</string>
     <string name="linux_desktop_max_tasks_value">max windows: %1$d</string>
-    <string name="linux_desktop_open_sway">sway</string>
+    <string name="linux_desktop_open_sway">desktop</string>
     <string name="linux_desktop_open_terminal">terminal</string>
     <string name="linux_desktop_open_apps">apps</string>
-    <string name="linux_desktop_park_sway">park sway</string>
     <string name="attribution_location">widget weather and location</string>
     <string name="attribution_wifi">widget Wi-Fi status</string>
     <string name="linux_session_title">session</string>

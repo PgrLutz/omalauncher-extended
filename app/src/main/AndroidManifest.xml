@@ -216,7 +216,15 @@
             android:documentLaunchMode="always"
             android:exported="false"
             android:resizeableActivity="true"
-            android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
+            android:taskAffinity="${applicationId}.window"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden">
+            <layout
+                android:defaultWidth="1040dp"
+                android:defaultHeight="700dp"
+                android:gravity="center"
+                android:minWidth="360dp"
+                android:minHeight="240dp" />
+        </activity>
 
         <activity
             android:name=".DesktopActivity"

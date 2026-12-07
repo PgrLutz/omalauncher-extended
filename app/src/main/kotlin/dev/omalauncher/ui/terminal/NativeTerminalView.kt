@@ -15,6 +15,8 @@ import android.util.Log
 import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -524,6 +526,7 @@ class NativeTerminalView(
 
     private var selection: IntArray? = null
     private var actionMode: ActionMode? = null
+    private var mouseSelection = false
 
     private val handleRadius get() = resources.displayMetrics.density * 11
 
@@ -538,6 +541,7 @@ class NativeTerminalView(
     }
 
     private fun drawSelectionHandles(canvas: Canvas) {
+        if (mouseSelection) return
         val s = selection ?: return
         val p = handlePoints() ?: return
         handlePaint.color = colors.selectionBackground
@@ -552,9 +556,9 @@ class NativeTerminalView(
         }
     }
 
-    private fun refreshSelection() {
+    private fun refreshSelection(showToolbar: Boolean = true) {
         selection = session?.vt?.selection()
-        if (selection == null) {
+        if (selection == null || !showToolbar) {
             actionMode?.finish()
         } else if (actionMode == null) {
             actionMode = startActionMode(selectionActions, ActionMode.TYPE_FLOATING)
@@ -567,6 +571,7 @@ class NativeTerminalView(
     private fun clearSelection() {
         session?.vt?.clearSelection()
         selection = null
+        mouseSelection = false
         actionMode?.finish()
         invalidate()
     }
@@ -604,7 +609,8 @@ class NativeTerminalView(
                     android.R.id.selectAll -> {
                         val vt = session?.vt ?: return true
                         vt.select(0, 0, cells.cols - 1, cells.rows - 1)
-                        refreshSelection()
+                        mouseSelection = false
+                    refreshSelection()
                     }
                     else -> return false
                 }
@@ -654,12 +660,23 @@ class NativeTerminalView(
         val s = session ?: return
         when (val a = keys.key(s.vt, code, pressed)) {
             is TerminalKeyboard.Action.Send -> {
+                if (selection != null && a.bytes.size == 1 && a.bytes[0] == 3.toByte()) {
+                    copySelection()
+                    clearSelection()
+                    return
+                }
                 if (selection != null) clearSelection()
                 s.send(a.bytes)
                 toBottom()
             }
-            TerminalKeyboard.Action.Copy -> copySelection()
+            TerminalKeyboard.Action.Copy -> {
+                copySelection()
+                clearSelection()
+            }
             TerminalKeyboard.Action.Paste -> pasteClipboard()
+            TerminalKeyboard.Action.ZoomIn -> stepZoom(1)
+            TerminalKeyboard.Action.ZoomOut -> stepZoom(-1)
+            TerminalKeyboard.Action.ZoomReset -> resetZoom()
             null -> Unit
         }
     }
@@ -725,6 +742,31 @@ class NativeTerminalView(
     private var dragging = 0
     private var anchor: IntArray? = null
     private var scaling = false
+    private var mouseDownButton = 0
+    private var mouseDownX = 0f
+    private var mouseDownY = 0f
+    private var mouseAnchorCol = 0
+    private var mouseAnchorRow = 0
+    private var mouseMoved = false
+    private var lastMouseClickAt = 0L
+    private var lastMouseClickCol = -1
+    private var lastMouseClickRow = -1
+    private var mouseClickCount = 0
+    private var genericButtonHandled = false
+
+    fun stepZoom(delta: Int) {
+        val factor = if (delta > 0) 1.1f else 1f / 1.1f
+        val next = (zoom * factor).coerceIn(MIN_EM_PX / emPx, MAX_EM_PX / emPx).coerceIn(0.5f, 3.0f)
+        if (abs(next - zoom) < 0.005f) return
+        zoom = next
+        measureCells()
+    }
+
+    fun resetZoom() {
+        if (zoom == 1f) return
+        zoom = 1f
+        measureCells()
+    }
 
     private val gestures =
         GestureDetector(
@@ -768,6 +810,7 @@ class NativeTerminalView(
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     anchor = vt.selection()
                     dragging = 3
+                    mouseSelection = false
                     refreshSelection()
                 }
 
@@ -832,11 +875,20 @@ class NativeTerminalView(
         x: Float,
         y: Float,
     ) {
-        val s = session ?: return
         scrollRest += dy / cellHeight
         val rows = scrollRest.toInt()
         if (rows == 0) return
         scrollRest -= rows
+        scrollRows(rows, x, y)
+    }
+
+    private fun scrollRows(
+        rows: Int,
+        x: Float,
+        y: Float,
+    ) {
+        if (rows == 0) return
+        val s = session ?: return
         val state = s.vt.state
         when {
             state.has(Vt.MOUSE) -> repeat(abs(rows)) { mouse(Vt.PRESS, if (rows > 0) Vt.WHEEL_DOWN else Vt.WHEEL_UP, x, y) }
@@ -849,6 +901,169 @@ class NativeTerminalView(
         }
     }
 
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_SCROLL -> {
+                if (event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+                    val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                    if (vScroll != 0f) {
+                        if (event.metaState and KeyEvent.META_CTRL_ON != 0) {
+                            stepZoom(if (vScroll > 0f) 1 else -1)
+                            return true
+                        }
+                        val lines =
+                            (-vScroll * MOUSE_WHEEL_LINES).roundToInt().let {
+                                if (it == 0) {
+                                    if (vScroll > 0f) -1 else 1
+                                } else {
+                                    it
+                                }
+                            }
+                        scrollRows(lines, event.x, event.y)
+                        return true
+                    }
+                }
+            }
+            MotionEvent.ACTION_BUTTON_PRESS -> {
+                when (event.actionButton) {
+                    MotionEvent.BUTTON_SECONDARY -> {
+                        genericButtonHandled = true
+                        if (selection != null) {
+                            copySelection()
+                            clearSelection()
+                        } else {
+                            pasteClipboard()
+                        }
+                        return true
+                    }
+                    MotionEvent.BUTTON_TERTIARY -> {
+                        genericButtonHandled = true
+                        pasteClipboard()
+                        return true
+                    }
+                }
+            }
+            MotionEvent.ACTION_BUTTON_RELEASE -> {
+                if (event.actionButton == MotionEvent.BUTTON_SECONDARY || event.actionButton == MotionEvent.BUTTON_TERTIARY) {
+                    return true
+                }
+            }
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    private fun handleMouseTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                genericButtonHandled = false
+                scroller.forceFinished(true)
+                val col = colAt(event.x)
+                val row = rowAt(event.y)
+                mouseDownButton =
+                    when {
+                        event.buttonState and MotionEvent.BUTTON_PRIMARY != 0 -> MotionEvent.BUTTON_PRIMARY
+                        event.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> MotionEvent.BUTTON_SECONDARY
+                        event.buttonState and MotionEvent.BUTTON_TERTIARY != 0 -> MotionEvent.BUTTON_TERTIARY
+                        else -> 0
+                    }
+                if (mouseDownButton == MotionEvent.BUTTON_PRIMARY) {
+                    mouseDownX = event.x
+                    mouseDownY = event.y
+                    mouseAnchorCol = col
+                    mouseAnchorRow = row
+                    mouseMoved = false
+                    mouseClickCount =
+                        if (event.eventTime - lastMouseClickAt <= 400L && col == lastMouseClickCol && row == lastMouseClickRow) {
+                            mouseClickCount + 1
+                        } else {
+                            1
+                        }
+                    lastMouseClickAt = event.eventTime
+                    lastMouseClickCol = col
+                    lastMouseClickRow = row
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (mouseDownButton == MotionEvent.BUTTON_PRIMARY) {
+                    val col = colAt(event.x)
+                    val row = rowAt(event.y)
+                    val dragSlop = resources.displayMetrics.density * 4f
+                    if (!mouseMoved &&
+                        (hypot(event.x - mouseDownX, event.y - mouseDownY) >= dragSlop || col != mouseAnchorCol || row != mouseAnchorRow)
+                    ) {
+                        mouseMoved = true
+                        mouseSelection = true
+                    }
+                    if (mouseMoved) {
+                        session?.vt?.select(mouseAnchorCol, mouseAnchorRow, col, row)
+                        refreshSelection(showToolbar = false)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                val col = colAt(event.x)
+                val row = rowAt(event.y)
+                when (mouseDownButton) {
+                    MotionEvent.BUTTON_PRIMARY -> {
+                        when {
+                            mouseMoved -> copySelection()
+                            mouseClickCount == 2 -> {
+                                val vt = session?.vt
+                                if (vt != null && vt.selectWord(col, row)) {
+                                    mouseSelection = true
+                                    refreshSelection(showToolbar = false)
+                                    copySelection()
+                                }
+                            }
+                            mouseClickCount >= 3 -> {
+                                val vt = session?.vt
+                                if (vt != null && cells.cols > 0) {
+                                    vt.select(0, row, cells.cols - 1, row)
+                                    mouseSelection = true
+                                    refreshSelection(showToolbar = false)
+                                    copySelection()
+                                }
+                            }
+                            else -> {
+                                if (selection != null) {
+                                    clearSelection()
+                                } else if (mouseReports) {
+                                    mouse(Vt.PRESS, Vt.LEFT, event.x, event.y)
+                                    mouse(Vt.RELEASE, Vt.LEFT, event.x, event.y)
+                                } else {
+                                    val link = session?.vt?.link(col, row) ?: urlAt(col, row)
+                                    if (link != null) open(link)
+                                }
+                            }
+                        }
+                    }
+                    MotionEvent.BUTTON_SECONDARY -> {
+                        if (!genericButtonHandled) {
+                            if (selection != null) {
+                                copySelection()
+                                clearSelection()
+                            } else {
+                                pasteClipboard()
+                            }
+                        }
+                    }
+                    MotionEvent.BUTTON_TERTIARY -> {
+                        if (!genericButtonHandled) pasteClipboard()
+                    }
+                }
+                mouseDownButton = 0
+                mouseMoved = false
+                genericButtonHandled = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                mouseDownButton = 0
+                mouseMoved = false
+                genericButtonHandled = false
+            }
+        }
+        return true
+    }
+
     override fun performClick(): Boolean {
         super.performClick()
         onTap()
@@ -857,6 +1072,9 @@ class NativeTerminalView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+            return handleMouseTouch(event)
+        }
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
             scaling = false
@@ -946,6 +1164,7 @@ class NativeTerminalView(
     // Last, once every field above has its value: measuring fills the paints glyphs are drawn with.
     init {
         isFocusable = false
+        scale.isQuickScaleEnabled = false
         measureCells()
     }
 
@@ -962,6 +1181,7 @@ class NativeTerminalView(
         const val HOLD_MAX_MS = 1000L
         const val MIN_EM_PX = 6f
         const val MAX_EM_PX = 200f
+        private const val MOUSE_WHEEL_LINES = 3f
 
         val URL = Regex("""(?:https?|file)://[^\s<>"'`]+""")
     }

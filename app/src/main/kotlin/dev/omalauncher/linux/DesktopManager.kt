@@ -277,29 +277,14 @@ class DesktopManager(
         heightPx: Int,
     ): Int = computeScale(style.style[Style.DESKTOP_SCALE], widthPx, heightPx).roundToInt().coerceIn(1, 3)
 
-    fun availableRefreshRates(display: ExternalDisplay?): List<Int> {
-        val ext = display ?: externalDisplays.firstOrNull()
-        val rates =
-            ext?.supportedModes
-                ?.filter { it.width == ext.width && it.height == ext.height }
-                ?.ifEmpty { ext.supportedModes }
-                ?.map { it.refreshRate.roundToInt() }
-                ?.filter { it in 24..240 }
-                ?.distinct()
-                ?.sorted()
-                .orEmpty()
-        return if (rates.size >= 2) rates else listOf(60, 120, 144)
-    }
+    fun effectiveScaleFor(
+        widthPx: Int,
+        heightPx: Int,
+    ): Double = computeScale(style.style[Style.DESKTOP_SCALE], widthPx, heightPx)
 
     fun setScale(value: Double) {
         val clamped = if (value <= 0.0) 0.0 else value.coerceIn(0.5, 3.0)
         style.update { it.with(Style.DESKTOP_SCALE, clamped) }
-        onStyleChanged()
-    }
-
-    fun setRefreshRate(hz: Int) {
-        val clamped = if (hz <= 0) 0 else hz.coerceIn(24, 240)
-        style.update { it.with(Style.DESKTOP_REFRESH_RATE, clamped) }
         onStyleChanged()
     }
 
@@ -327,6 +312,7 @@ class DesktopManager(
     }
 
     fun onStyleChanged() {
+        refreshDisplays()
         if (!running && !starting) return
         val (w, h) = expectedSize
         val eff = computeScale(style.style[Style.DESKTOP_SCALE], w, h, phoneDensityFor(activeDisplayId))
@@ -343,14 +329,13 @@ class DesktopManager(
 
     private fun updateRefreshTarget(displayId: Int) {
         val ext = externalDisplays.firstOrNull { it.id == displayId }
-        val prefHz = style.style[Style.DESKTOP_REFRESH_RATE]
         if (ext != null) {
-            val picked = pickMode(ext, prefHz)
+            val picked = pickMode(ext, 0)
             activeModeId = picked?.modeId ?: 0
-            activeRefreshRate = picked?.refreshRate ?: if (prefHz > 0) prefHz.toFloat() else ext.refreshRate.coerceAtLeast(60f)
+            activeRefreshRate = picked?.refreshRate ?: ext.refreshRate.coerceAtLeast(60f)
         } else {
             activeModeId = 0
-            activeRefreshRate = if (prefHz > 0) prefHz.toFloat() else 60f
+            activeRefreshRate = 60f
         }
     }
 
@@ -610,6 +595,7 @@ class DesktopManager(
         val prepared = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         val needsSplash = Build.VERSION.SDK_INT >= 33
         val needsDisplay = targetDisplayId != Display.DEFAULT_DISPLAY
+        val wantsFreeform = needsDisplay && launchBounds != null
         val options =
             if (needsSplash || needsDisplay || launchBounds != null) {
                 ActivityOptions.makeBasic().apply {
@@ -620,7 +606,8 @@ class DesktopManager(
             } else {
                 null
             }
-        if (caller != null && runCatching { caller.startActivity(prepared, options) }.isSuccess) return
+        val callerIsFullscreenActivity = caller is Activity && !caller.isInMultiWindowMode
+        if (caller != null && (!wantsFreeform || !callerIsFullscreenActivity) && runCatching { caller.startActivity(prepared, options) }.isSuccess) return
         if (needsDisplay) {
             val host =
                 foregroundHost
@@ -628,10 +615,11 @@ class DesktopManager(
                     ?.second
                     ?.get()
                     ?.takeIf { !it.isFinishing && !it.isDestroyed }
-            if (host != null && runCatching { host.startActivity(prepared, options) }.isSuccess) return
+            if (host != null && (!wantsFreeform || host.isInMultiWindowMode) && runCatching { host.startActivity(prepared, options) }.isSuccess) return
             val am = context.getSystemService(ActivityManager::class.java)
             val allowed = runCatching { am.isActivityStartAllowedOnDisplay(context, targetDisplayId, prepared) }.getOrDefault(false)
             if (allowed && runCatching { context.startActivity(prepared, options) }.isSuccess) return
+            if (host != null && runCatching { host.startActivity(prepared, options) }.isSuccess) return
             val component = prepared.component
             if (component != null && KernelSu.available()) {
                 val dataFlag = prepared.dataString?.let { " -d ${shellQuote(it)}" }.orEmpty()
@@ -714,7 +702,6 @@ class DesktopManager(
                 "scale" to Num(activeEffectiveScale),
                 "swayScale" to Num(activeSwayScale),
                 "refreshRate" to Num(activeRefreshRate.toDouble()),
-                "preferredRefreshRate" to Num(style.style[Style.DESKTOP_REFRESH_RATE].toDouble()),
                 "modeId" to Num(activeModeId.toDouble()),
                 "autoStart" to bool(style.style[Style.DESKTOP_AUTO_START]),
                 "displays" to
@@ -805,6 +792,14 @@ class DesktopManager(
 
         fun swayScaleFor(effectiveScale: Double): Double =
             if (hostScaleFor(effectiveScale) > 1) 1.0 else effectiveScale.coerceIn(0.5, 3.0)
+
+        fun externalTerminalEmPx(
+            terminalTextDp: Double,
+            effectiveScale: Double,
+        ): Float = (terminalTextDp * effectiveScale * (96.0 / 72.0)).toFloat().coerceIn(8f, 96f)
+
+        fun externalTerminalPadPx(effectiveScale: Double): Int =
+            (8.0 * effectiveScale).roundToInt().coerceAtLeast(4)
 
         fun formatScale(scale: Double): String {
             val rounded = (scale * 100.0).roundToInt() / 100.0

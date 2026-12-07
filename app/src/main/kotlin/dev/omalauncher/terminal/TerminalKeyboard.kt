@@ -21,6 +21,12 @@ class TerminalKeyboard {
 
         /** Ctrl+Shift+V, as in foot. */
         data object Paste : Action
+
+        data object ZoomIn : Action
+
+        data object ZoomOut : Action
+
+        data object ZoomReset : Action
     }
 
     /**
@@ -63,6 +69,11 @@ class TerminalKeyboard {
         if (mods and (Vt.CTRL or Vt.SHIFT) == Vt.CTRL or Vt.SHIFT && mods and (Vt.ALT or Vt.SUPER) == 0) {
             if (k.key == VtKey.C) return Action.Copy
             if (k.key == VtKey.V) return Action.Paste
+        }
+        if (mods and Vt.CTRL != 0 && mods and (Vt.ALT or Vt.SUPER) == 0) {
+            if (k.key == VtKey.EQUAL) return Action.ZoomIn
+            if (mods and Vt.SHIFT == 0 && k.key == VtKey.MINUS) return Action.ZoomOut
+            if (mods and Vt.SHIFT == 0 && k.key == VtKey.DIGIT_0) return Action.ZoomReset
         }
         val letter = k.plain?.isLetter() == true
         val shifted = (mods and Vt.SHIFT != 0) xor (letter && capsLock)

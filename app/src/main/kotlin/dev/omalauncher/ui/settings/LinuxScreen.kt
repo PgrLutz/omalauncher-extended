@@ -344,14 +344,11 @@ private fun DesktopRow(runtime: Runtime) {
     val overlayOn = remember(resumeTick) { Settings.canDrawOverlays(context) }
     val autoStart = runtime.style.style[Style.DESKTOP_AUTO_START]
     val scalePref = runtime.style.style[Style.DESKTOP_SCALE]
-    val hzPref = runtime.style.style[Style.DESKTOP_REFRESH_RATE]
-    val hzOptions = desktop.availableRefreshRates(ext)
     val effectiveHz =
         if (active) {
             desktop.activeRefreshRate.roundToInt()
         } else {
-            ext?.let { DesktopManager.pickMode(it, hzPref)?.refreshRate?.roundToInt() ?: it.refreshRate.roundToInt() }
-                ?: hzOptions.maxOrNull()
+            ext?.let { DesktopManager.pickMode(it, 0)?.refreshRate?.roundToInt() ?: it.refreshRate.roundToInt() }
                 ?: 60
         }
     val activeScaleText = DesktopManager.formatScale(desktop.activeEffectiveScale)
@@ -428,18 +425,6 @@ private fun DesktopRow(runtime: Runtime) {
                     val idx = presets.indexOfFirst { abs(it - scalePref) < 0.05 }
                     val next = presets[(idx + 1) % presets.size]
                     desktop.setScale(next)
-                }
-                val hzChoices = listOf(0) + hzOptions
-                val hzLabel =
-                    if (hzPref <= 0) {
-                        stringResource(R.string.linux_desktop_hz_auto, effectiveHz)
-                    } else {
-                        stringResource(R.string.linux_desktop_hz_value, hzPref)
-                    }
-                BracketAction(hzLabel, Palette.accent, Modifier.passesKeys()) {
-                    val idx = hzChoices.indexOfFirst { it == hzPref }
-                    val next = hzChoices[(idx + 1) % hzChoices.size]
-                    desktop.setRefreshRate(next)
                 }
                 if (KernelSu.available()) {
                     val maxTasks = runtime.style.style[Style.DESKTOP_MAX_TASKS]

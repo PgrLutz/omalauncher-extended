@@ -96,6 +96,13 @@ class TerminalKeyboardTest {
         assertEquals("\u0016", chord(Keys.KEY_LEFTCTRL, 47))
     }
 
+    @Test fun zoomShortcuts() {
+        assertEquals(TerminalKeyboard.Action.ZoomIn, chord(Keys.KEY_LEFTCTRL, 13))
+        assertEquals(TerminalKeyboard.Action.ZoomIn, chord(Keys.KEY_LEFTCTRL, Keys.KEY_LEFTSHIFT, 13))
+        assertEquals(TerminalKeyboard.Action.ZoomOut, chord(Keys.KEY_LEFTCTRL, 12))
+        assertEquals(TerminalKeyboard.Action.ZoomReset, chord(Keys.KEY_LEFTCTRL, 11))
+    }
+
     @Test fun releasesSendNothing() {
         assertEquals(null, keys.key(vt, 30, false))
         assertEquals(0, keys.mods)

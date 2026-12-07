@@ -66,6 +66,7 @@ import dev.omalauncher.wayland.XdgToplevel
 class DesktopActivity : ComponentActivity() {
     private val runtime get() = (application as App).runtime
     private var surfaceView: DesktopSurfaceView? = null
+    private var keyboardSink: KeyboardSink? = null
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
@@ -197,7 +198,7 @@ class DesktopActivity : ComponentActivity() {
             }
         Box(Modifier.fillMaxSize().pointerHoverIcon(hiddenPointer, overrideDescendants = true)) {
             AndroidView(
-                factory = { KeyboardSink(it, runtime.keyboard).also { v -> sink = v } },
+                factory = { KeyboardSink(it, runtime.keyboard).also { v -> sink = v; keyboardSink = v } },
                 modifier = Modifier.size(1.dp),
             )
             AndroidView(
@@ -272,6 +273,7 @@ class DesktopActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         surfaceView = null
+        keyboardSink = null
         if (isFinishing) {
             runtime.desktop.onCloseActivity = null
             runtime.desktop.onParkActivity = null
@@ -287,6 +289,15 @@ class DesktopActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_K &&
+            event.isCtrlPressed &&
+            event.isAltPressed &&
+            !event.isMetaPressed &&
+            event.action == KeyEvent.ACTION_DOWN
+        ) {
+            if (event.repeatCount == 0) keyboardSink?.toggle()
+            return true
+        }
         val toplevel = runtime.desktop.window
         if (toplevel != null) {
             if (runtime.keyboard.target != null) runtime.keyboard.target = null

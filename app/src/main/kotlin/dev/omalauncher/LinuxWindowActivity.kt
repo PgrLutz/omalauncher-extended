@@ -51,6 +51,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.omalauncher.ui.ExtraKeys
 import dev.omalauncher.ui.ImagePicker
 import dev.omalauncher.ui.KeyboardSink
+import dev.omalauncher.linux.DesktopManager
 import dev.omalauncher.theme.Style
 import dev.omalauncher.ui.LauncherStyle
 import dev.omalauncher.ui.LeftToRight
@@ -74,6 +75,7 @@ class LinuxWindowActivity : InstantActivity() {
     private var terminal: TerminalWindows.Window? = null
     private var terminalView: NativeTerminalView? = null
     private var windowSurfaceView: View? = null
+    private var keyboardSink: KeyboardSink? = null
 
     private var facesLoaded = false
     private val closeWhenEnded = { closeInstantly() }
@@ -87,7 +89,7 @@ class LinuxWindowActivity : InstantActivity() {
         }
         this.window = window
         setInstantContent {
-            LeftToRight { AppWindow(runtime, window) { windowSurfaceView = it } }
+            LeftToRight { AppWindow(runtime, window, onSurfaceView = { windowSurfaceView = it }, onSink = { keyboardSink = it }) }
             BackHandler { backInstantly() }
             LaunchedEffect(window) {
                 snapshotFlow { window in runtime.wm.appWindows }.first { !it }
@@ -112,11 +114,14 @@ class LinuxWindowActivity : InstantActivity() {
             LeftToRight { TerminalWindow(terminal) }
             BackHandler { backInstantly() }
             val theme = runtime.themes.current
+            val terminalText = LauncherStyle.style[Style.TERMINAL_TEXT]
+            val desktopScale = LauncherStyle.style[Style.DESKTOP_SCALE]
             LaunchedEffect(theme) { terminalView?.colors = TerminalColors.from(theme?.colors.orEmpty()) }
-            LaunchedEffect(font.size) {
+            LaunchedEffect(font.size, terminalText, desktopScale) {
                 terminalView?.let {
-                    it.emPx = font.emPx(terminal.ownSize ?: font.size)
-                    it.padPx = font.padPx
+                    val (emPx, padPx) = resolveTerminalSizing()
+                    it.emPx = emPx
+                    it.padPx = padPx
                 }
             }
             LaunchedEffect(font.family) {
@@ -139,16 +144,16 @@ class LinuxWindowActivity : InstantActivity() {
         val density = LocalDensity.current
         val keyboard = (WindowInsets.imeAnimationTarget.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0)
         Box(Modifier.fillMaxSize().background(Palette.background).systemBarsPadding()) {
-            AndroidView(factory = { KeyboardSink(it, runtime.keyboard).also { v -> sink = v } }, modifier = Modifier.size(1.dp))
+            AndroidView(factory = { KeyboardSink(it, runtime.keyboard).also { v -> sink = v; keyboardSink = v } }, modifier = Modifier.size(1.dp))
             Column(Modifier.fillMaxSize().padding(bottom = with(density) { keyboard.toDp() })) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     AndroidView(
                         factory = { context ->
                             NativeTerminalView(context).also { v ->
                                 terminalView = v
-                                val font = runtime.terminalFont
-                                v.emPx = font.emPx(terminal.ownSize ?: font.size)
-                                v.padPx = font.padPx
+                                val (emPx, padPx) = resolveTerminalSizing()
+                                v.emPx = emPx
+                                v.padPx = padPx
                                 v.colors = TerminalColors.from(runtime.themes.current?.colors.orEmpty())
                                 v.onTap = { sink?.takeUnless { it.showing }?.show() }
                                 v.onGrid = { _, _, _, _ -> startTerminal(v) }
@@ -198,6 +203,21 @@ class LinuxWindowActivity : InstantActivity() {
     private fun currentDisplayId(): Int =
         (if (Build.VERSION.SDK_INT >= 30) display else getWindow().decorView.display)?.displayId ?: Display.DEFAULT_DISPLAY
 
+    private fun resolveTerminalSizing(): Pair<Float, Int> {
+        val displayId = currentDisplayId()
+        if (displayId != Display.DEFAULT_DISPLAY) {
+            val ext = runtime.desktop.externalDisplays.firstOrNull { it.id == displayId }
+            val dm = resources.displayMetrics
+            val w = ext?.width ?: dm.widthPixels
+            val h = ext?.height ?: dm.heightPixels
+            val eff = runtime.desktop.effectiveScaleFor(w, h)
+            val textDp = runtime.style.style[Style.TERMINAL_TEXT]
+            return DesktopManager.externalTerminalEmPx(textDp, eff) to DesktopManager.externalTerminalPadPx(eff)
+        }
+        val font = runtime.terminalFont
+        return font.emPx(terminal?.ownSize ?: font.size) to font.padPx
+    }
+
     override fun onStart() {
         super.onStart()
         runtime.screenStarted()
@@ -220,6 +240,7 @@ class LinuxWindowActivity : InstantActivity() {
     override fun onDestroy() {
         super.onDestroy()
         windowSurfaceView = null
+        keyboardSink = null
         terminal?.let { t ->
             if (runtime.keyboard.target === terminalView) runtime.keyboard.target = null
             if (t.onEnd === closeWhenEnded) t.onEnd = null
@@ -241,6 +262,15 @@ class LinuxWindowActivity : InstantActivity() {
             if (event.repeatCount == 0) runtime.openHybridLauncher(currentDisplayId())
             return true
         }
+        if (event.keyCode == KeyEvent.KEYCODE_K &&
+            event.isCtrlPressed &&
+            event.isAltPressed &&
+            !event.isMetaPressed &&
+            event.action == KeyEvent.ACTION_DOWN
+        ) {
+            if (event.repeatCount == 0) keyboardSink?.toggle()
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.isMetaPressed && event.action == KeyEvent.ACTION_DOWN) {
             if (event.repeatCount == 0) backInstantly()
             return true
@@ -258,6 +288,8 @@ class LinuxWindowActivity : InstantActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val tv = terminalView
+        if (tv != null && tv.onGenericMotionEvent(event)) return true
         val w = window
         if (w != null && dispatchWindowScroll(runtime.wm, w, event, windowSurfaceView)) return true
         return super.dispatchGenericMotionEvent(event)
@@ -312,10 +344,15 @@ private fun AppWindow(
     runtime: Runtime,
     window: XdgToplevel,
     onSurfaceView: (View?) -> Unit = {},
+    onSink: (KeyboardSink?) -> Unit = {},
 ) {
     var sink by remember { mutableStateOf<KeyboardSink?>(null) }
     var surfaceView by remember { mutableStateOf<WindowSurfaceView?>(null) }
     val background = Palette.background.toArgb()
+    val desktopScale = LauncherStyle.style[Style.DESKTOP_SCALE]
+    LaunchedEffect(desktopScale) {
+        surfaceView?.refreshScale()
+    }
     val density = LocalDensity.current
     val keyboard = (WindowInsets.imeAnimationTarget.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0)
     Box(
@@ -325,7 +362,7 @@ private fun AppWindow(
             .systemBarsPadding(),
     ) {
         AndroidView(
-            factory = { KeyboardSink(it, runtime.keyboard).also { v -> sink = v } },
+            factory = { KeyboardSink(it, runtime.keyboard).also { v -> sink = v; onSink(v) } },
             modifier = Modifier.size(1.dp),
         )
         // A SurfaceView that changes size shows its last frame stretched until the next one.
@@ -391,6 +428,8 @@ private class WindowSurfaceView(
             field = value
             layoutWindow()
         }
+
+    fun refreshScale() = layoutWindow()
 
     private fun layoutWindow() {
         if (surfaceWidth == 0) return

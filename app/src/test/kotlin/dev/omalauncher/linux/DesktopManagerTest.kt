@@ -97,4 +97,12 @@ class DesktopManagerTest {
     fun hybridLauncherActionConstant() {
         assertEquals("dev.omalauncher.action.HYBRID_LAUNCHER", HybridLauncherActivity.ACTION)
     }
+
+    @Test
+    fun externalTerminalSizingScalesPredictably() {
+        assertEquals(20.0f, DesktopManager.externalTerminalEmPx(12.0, 1.25), 0.01f)
+        assertEquals(32.0f, DesktopManager.externalTerminalEmPx(12.0, 2.0), 0.01f)
+        assertEquals(10, DesktopManager.externalTerminalPadPx(1.25))
+        assertEquals(16, DesktopManager.externalTerminalPadPx(2.0))
+    }
 }

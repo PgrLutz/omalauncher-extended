@@ -235,7 +235,7 @@ internal fun SpotlightPanel(
     val focusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val desktopLabel = stringResource(R.string.linux_desktop_launcher_label)
-    val desktopItem = remember(desktopLabel) { HybridItem.Desktop(desktopLabel, "sway") }
+    val desktopItem = remember(desktopLabel) { HybridItem.Desktop(desktopLabel, "omarchy desktop") }
 
     LaunchedEffect(Unit) {
         runtime.refreshApps()
@@ -294,7 +294,7 @@ internal fun SpotlightPanel(
         }
         val raw = query.trim()
         if (raw.isNotEmpty()) {
-            runtime.launchApp(raw)
+            runtime.launchApp(raw, targetDisplayId)
             onDismiss()
         }
     }
@@ -416,7 +416,7 @@ internal fun SpotlightPanel(
                                 .background(Palette.surface)
                                 .border(1.dp, Palette.accent)
                                 .clickable {
-                                    runtime.launchApp(raw)
+                                    runtime.launchApp(raw, targetDisplayId)
                                     onDismiss()
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),

@@ -136,6 +136,14 @@ class KeyboardBridge(
         }
     }
 
+    fun paste(text: String) {
+        liftImplied()
+        target?.paste(text) ?: run {
+            wm.server.insertText(text)
+            tap(Keys.KEY_INSERT, Keys.KEY_LEFTSHIFT)
+        }
+    }
+
     /** Agents attach an image's path only when it comes as a paste. */
     fun insertImage(
         uri: Uri,
@@ -153,12 +161,7 @@ class KeyboardBridge(
             done()
             if (paths.isEmpty()) return@thread
             val text = paths.joinToString(" ")
-            main.post {
-                target?.paste(text) ?: run {
-                    wm.server.insertText(text)
-                    tap(Keys.KEY_INSERT, Keys.KEY_LEFTSHIFT)
-                }
-            }
+            main.post { paste(text) }
         }
     }
 
@@ -346,7 +349,12 @@ class KeyboardSink(
                 newCursorPosition: Int,
             ): Boolean {
                 composing = ""
-                bridge.type(text)
+                val s = text.toString()
+                if ('\n' in s || '\r' in s || '\t' in s || s.length > 16) {
+                    bridge.paste(s)
+                } else {
+                    bridge.type(text)
+                }
                 return true
             }
 
@@ -421,7 +429,7 @@ class KeyboardSink(
         isFocusableInTouchMode = true
         requestFocus()
         imm.restartInput(this)
-        imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        imm.showSoftInput(this, 0)
     }
 
     fun hide() {

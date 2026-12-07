@@ -478,7 +478,7 @@ class PhoneBridge(
             }
             "park" -> {
                 val ok = withContext(Dispatchers.Main) { mgr.park() }
-                if (ok) Answer.Ok(mgr.statusJson()) else Answer.Error("sway desktop is not running")
+                if (ok) Answer.Ok(mgr.statusJson()) else Answer.Error("desktop is not running")
             }
             "spotlight" -> {
                 withContext(Dispatchers.Main) { openSpotlight() }
@@ -507,16 +507,7 @@ class PhoneBridge(
                 withContext(Dispatchers.Main) { mgr.setScale(parsed) }
                 Answer.Ok(mgr.statusJson())
             }
-            "hz", "refresh" -> {
-                val parsed =
-                    when (arg?.lowercase()) {
-                        "auto", "0" -> 0
-                        else -> arg?.toIntOrNull()?.takeIf { it in 24..240 }
-                    } ?: return Answer.Usage("desktop hz: auto or 24 to 240")
-                withContext(Dispatchers.Main) { mgr.setRefreshRate(parsed) }
-                Answer.Ok(mgr.statusJson())
-            }
-            else -> Answer.Usage("desktop: start, stop, park, spotlight, status, scale <val>, hz <val>, max-tasks <n>, or launch <pkg>")
+            else -> Answer.Usage("desktop: start, stop, park, spotlight, status, scale <val>, max-tasks <n>, or launch <pkg>")
         }
     }
 
