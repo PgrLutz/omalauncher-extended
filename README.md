@@ -45,4 +45,4 @@ Requires Android SDK and the Gradle toolchain:
 ./gradlew :owl:test :app:testKsuDebugUnitTest :app:assembleKsuRelease
 ```
 
-Prebuilt APKs (`omalauncher-extended.apk`) are attached to [GitHub Releases](https://github.com/TRESPSSR/omalauncher/releases).
+Prebuilt APKs (`omalauncher-extended.apk`) are attached to [GitHub Releases](https://github.com/TRESPSSR/omalauncher-extended/releases).

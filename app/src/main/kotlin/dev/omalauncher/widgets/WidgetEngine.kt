@@ -1123,7 +1123,7 @@ class WidgetEngine(
             # omalauncher
 
             This Arch system runs inside an Android launcher, omalauncher; its source is at
-            https://github.com/SimonSchubert/omalauncher (KernelSU fork: https://github.com/TRESPSSR/omalauncher),
+            https://github.com/SimonSchubert/omalauncher (Omalauncher Extended fork: https://github.com/TRESPSSR/omalauncher-extended),
             should you need to understand how the launcher works.
 
             ## This Linux
