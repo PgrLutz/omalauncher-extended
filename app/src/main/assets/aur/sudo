@@ -1,0 +1,462 @@
+#!/usr/bin/python3
+"""Root-side sudo bridge over AF_UNIX + SCM_RIGHTS for AUR builds under KSU chroot."""
+
+import array
+import json
+import os
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+
+AUR_BIN_DIR = "/usr/local/lib/aur/bin"
+ALLOWED_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+STRIP_PRESERVE_KEYS = {
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "PATH",
+    "OMA_SUDO_SOCK",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "FAKEROOTKEY",
+}
+SAFE_CLIENT_KEYS = {
+    "TERM",
+    "COLORTERM",
+    "NO_COLOR",
+    "LANG",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "all_proxy",
+    "GPG_TTY",
+}
+NO_ARG_FLAGS = set("AbEHikKlnPsSvV")
+ARG_FLAGS = set("CDghprRtTuU")
+MAX_PAYLOAD = 16 * 1024 * 1024
+
+
+def clean_path(path_val: str) -> str:
+    parts = [p for p in path_val.split(":") if p and os.path.normpath(p) != AUR_BIN_DIR]
+    return ":".join(parts)
+
+
+def build_root_env(client_env: dict, preserve_env: bool) -> dict:
+    env = os.environ.copy()
+    env.pop("OMA_SUDO_SOCK", None)
+    if "PATH" in env:
+        env["PATH"] = clean_path(env["PATH"])
+
+    if preserve_env:
+        for k, v in client_env.items():
+            if k not in STRIP_PRESERVE_KEYS and isinstance(k, str) and isinstance(v, str):
+                env[k] = v
+    else:
+        for k, v in client_env.items():
+            if not isinstance(k, str) or not isinstance(v, str):
+                continue
+            if k in SAFE_CLIENT_KEYS or k.startswith("LC_") or k.startswith("PACMAN_"):
+                env[k] = v
+
+    env["HOME"] = "/root"
+    env["USER"] = "root"
+    env["LOGNAME"] = "root"
+    return env
+
+
+def recv_exact(conn: socket.socket, n: int) -> bytes:
+    chunks = []
+    remaining = n
+    while remaining > 0:
+        try:
+            chunk = conn.recv(remaining)
+        except InterruptedError:
+            continue
+        if not chunk:
+            return b""
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def handle_client(conn: socket.socket, expected_uid: int) -> None:
+    fds = []
+    try:
+        cred = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+        _pid, puid, _pgid = struct.unpack("3i", cred)
+        if puid != expected_uid:
+            return
+
+        cmsg_space = socket.CMSG_SPACE(3 * array.array("i").itemsize)
+        while True:
+            try:
+                data, ancdata, _flags, _addr = conn.recvmsg(4, cmsg_space)
+                break
+            except InterruptedError:
+                continue
+
+        for cmsg_level, cmsg_type, cmsg_data in ancdata:
+            if cmsg_level == socket.SOL_SOCKET and cmsg_type == socket.SCM_RIGHTS:
+                arr = array.array("i")
+                usable = len(cmsg_data) - (len(cmsg_data) % arr.itemsize)
+                arr.frombytes(cmsg_data[:usable])
+                fds.extend(arr)
+
+        if not data:
+            return
+        if len(data) < 4:
+            rest = recv_exact(conn, 4 - len(data))
+            if len(rest) != 4 - len(data):
+                return
+            data += rest
+
+        if len(fds) != 3:
+            return
+
+        (length,) = struct.unpack("!I", data)
+        if length == 0 or length > MAX_PAYLOAD:
+            return
+
+        raw = recv_exact(conn, length)
+        if len(raw) != length:
+            return
+
+        req = json.loads(raw.decode("utf-8"))
+        argv = req.get("argv")
+        cwd = req.get("cwd") or "/"
+        client_env = req.get("env") or {}
+        preserve_env = bool(req.get("preserve_env", False))
+
+        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+            return
+        if not isinstance(cwd, str) or not os.path.isdir(cwd):
+            cwd = "/"
+        if not isinstance(client_env, dict):
+            client_env = {}
+
+        child_env = build_root_env(client_env, preserve_env)
+
+        try:
+            proc = subprocess.Popen(
+                argv,
+                cwd=cwd,
+                env=child_env,
+                stdin=fds[0],
+                stdout=fds[1],
+                stderr=fds[2],
+                close_fds=True,
+            )
+        except OSError as exc:
+            try:
+                os.write(fds[2], f"sudo: {argv[0]}: {exc.strerror or exc}\n".encode("utf-8", "replace"))
+            except OSError:
+                pass
+            rc = 127 if isinstance(exc, FileNotFoundError) else (126 if isinstance(exc, PermissionError) else 1)
+            conn.sendall(struct.pack("!i", rc))
+            return
+        finally:
+            for fd in fds:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            fds.clear()
+
+        def forward_signals() -> None:
+            while True:
+                try:
+                    b = conn.recv(1)
+                except (InterruptedError, OSError):
+                    break
+                if not b:
+                    break
+                sig = b[0]
+                if sig in ALLOWED_SIGNALS and proc.poll() is None:
+                    try:
+                        os.kill(proc.pid, sig)
+                    except OSError:
+                        pass
+
+        sig_thread = threading.Thread(target=forward_signals, daemon=True)
+        sig_thread.start()
+
+        while True:
+            try:
+                rc = proc.wait()
+                break
+            except InterruptedError:
+                continue
+
+        if rc < 0:
+            rc = 128 + (-rc)
+
+        try:
+            conn.sendall(struct.pack("!i", rc))
+        except OSError:
+            pass
+    except Exception:
+        pass
+    finally:
+        for fd in fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def run_supervisor(args: list) -> int:
+    if len(args) < 6 or args[4] != "--":
+        sys.stderr.write("sudo: invalid --oma-run arguments\n")
+        return 1
+
+    try:
+        uid = int(args[1])
+        gid = int(args[2])
+    except ValueError:
+        sys.stderr.write("sudo: invalid uid/gid in --oma-run\n")
+        return 1
+
+    groups_csv = args[3]
+    cmd = args[5:]
+
+    tmpdir = tempfile.mkdtemp(prefix="yay-sudo-")
+    os.chown(tmpdir, 0, gid)
+    os.chmod(tmpdir, 0o750)
+    sock_path = os.path.join(tmpdir, "sock")
+
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    child = None
+
+    try:
+        srv.bind(sock_path)
+        os.chown(sock_path, 0, gid)
+        os.chmod(sock_path, 0o660)
+        srv.listen(16)
+
+        def accept_loop() -> None:
+            while True:
+                try:
+                    conn, _ = srv.accept()
+                except OSError:
+                    break
+                t = threading.Thread(target=handle_client, args=(conn, uid), daemon=True)
+                t.start()
+
+        accept_thread = threading.Thread(target=accept_loop, daemon=True)
+        accept_thread.start()
+
+        builder_env = os.environ.copy()
+        builder_env["HOME"] = "/home/builder"
+        builder_env["USER"] = "builder"
+        builder_env["LOGNAME"] = "builder"
+        builder_env["OMA_SUDO_SOCK"] = sock_path
+        builder_env.pop("XDG_RUNTIME_DIR", None)
+        cur_path = builder_env.get("PATH", "")
+        if not cur_path:
+            builder_env["PATH"] = AUR_BIN_DIR
+        elif cur_path.split(":")[0] != AUR_BIN_DIR:
+            builder_env["PATH"] = f"{AUR_BIN_DIR}:{cur_path}"
+
+        def sigint_handler(_signum, _frame) -> None:
+            pass
+
+        signal.signal(signal.SIGINT, sigint_handler)
+
+        def on_sigterm(_signum, _frame) -> None:
+            if child is not None and child.poll() is None:
+                try:
+                    child.terminate()
+                except OSError:
+                    pass
+
+        signal.signal(signal.SIGTERM, on_sigterm)
+
+        child = subprocess.Popen(
+            ["/usr/bin/setpriv", f"--reuid={uid}", f"--regid={gid}", f"--groups={groups_csv}", "--"] + cmd,
+            env=builder_env,
+        )
+
+        while True:
+            try:
+                rc = child.wait()
+                break
+            except InterruptedError:
+                continue
+
+        return (128 + (-rc)) if rc < 0 else rc
+    finally:
+        try:
+            srv.close()
+        except OSError:
+            pass
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def parse_sudo_args(args: list) -> tuple:
+    preserve_env = False
+    target_user = None
+    allow_empty_cmd = False
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            i += 1
+            break
+        if not arg.startswith("-") or arg == "-":
+            break
+        if arg.startswith("--"):
+            if arg in ("--preserve-env", "--preserve-env=all") or arg.startswith("--preserve-env="):
+                preserve_env = True
+            elif arg in ("--validate", "--reset-timestamp", "--remove-timestamp"):
+                allow_empty_cmd = True
+            elif arg == "--user":
+                if i + 1 >= len(args):
+                    sys.stderr.write("sudo: option requires an argument -- 'user'\n")
+                    sys.exit(1)
+                i += 1
+                target_user = args[i]
+            elif arg.startswith("--user="):
+                target_user = arg.split("=", 1)[1]
+            elif arg in ("--non-interactive", "--bell", "--stdin", "--login", "--shell", "--set-home", "--preserve-groups"):
+                pass
+            else:
+                sys.stderr.write(f"sudo: unrecognized option '{arg}'\n")
+                sys.exit(1)
+            i += 1
+            continue
+
+        chars = arg[1:]
+        j = 0
+        while j < len(chars):
+            c = chars[j]
+            if c in NO_ARG_FLAGS:
+                if c == "E":
+                    preserve_env = True
+                elif c in ("v", "k", "K"):
+                    allow_empty_cmd = True
+                j += 1
+            elif c in ARG_FLAGS:
+                if j + 1 < len(chars):
+                    val = chars[j + 1 :]
+                else:
+                    if i + 1 >= len(args):
+                        sys.stderr.write(f"sudo: option requires an argument -- '{c}'\n")
+                        sys.exit(1)
+                    i += 1
+                    val = args[i]
+                if c == "u":
+                    target_user = val
+                break
+            else:
+                sys.stderr.write(f"sudo: invalid option -- '{c}'\n")
+                sys.exit(1)
+        i += 1
+
+    if target_user is not None and target_user not in ("root", "0"):
+        sys.stderr.write(f"sudo: unsupported target user '{target_user}'\n")
+        sys.exit(1)
+
+    return args[i:], preserve_env, allow_empty_cmd
+
+
+def run_client(sock_path: str, args: list) -> int:
+    cmd, preserve_env, allow_empty_cmd = parse_sudo_args(args)
+    if not cmd:
+        return 0 if allow_empty_cmd else 1
+
+    extra_fds = []
+    fds = []
+    try:
+        for fd in (0, 1, 2):
+            try:
+                os.fstat(fd)
+                fds.append(fd)
+            except OSError:
+                flags = os.O_RDONLY if fd == 0 else os.O_WRONLY
+                new_fd = os.open("/dev/null", flags)
+                extra_fds.append(new_fd)
+                fds.append(new_fd)
+
+        try:
+            cwd = os.getcwd()
+        except OSError:
+            cwd = os.environ.get("HOME", "/")
+
+        payload = json.dumps(
+            {
+                "argv": cmd,
+                "cwd": cwd,
+                "env": dict(os.environ),
+                "preserve_env": preserve_env,
+            }
+        ).encode("utf-8")
+
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.connect(sock_path)
+            sock.sendmsg(
+                [struct.pack("!I", len(payload))],
+                [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", fds))],
+            )
+            sock.sendall(payload)
+
+            for fd in extra_fds:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            extra_fds.clear()
+
+            def forward_sig(signum, _frame) -> None:
+                try:
+                    sock.send(bytes([signum]))
+                except OSError:
+                    pass
+
+            signal.signal(signal.SIGINT, forward_sig)
+            signal.signal(signal.SIGTERM, forward_sig)
+
+            resp = recv_exact(sock, 4)
+            if len(resp) != 4:
+                return 1
+            (rc,) = struct.unpack("!i", resp)
+            return rc
+        finally:
+            try:
+                sock.close()
+            except OSError:
+                pass
+    finally:
+        for fd in extra_fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def main() -> int:
+    if len(sys.argv) >= 6 and sys.argv[1] == "--oma-run" and os.geteuid() == 0:
+        return run_supervisor(sys.argv[1:])
+
+    sock_path = os.environ.get("OMA_SUDO_SOCK")
+    if not sock_path:
+        os.execv("/usr/bin/sudo", ["/usr/bin/sudo"] + sys.argv[1:])
+
+    return run_client(sock_path, sys.argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

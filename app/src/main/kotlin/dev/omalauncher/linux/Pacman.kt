@@ -133,6 +133,7 @@ class Pacman(
         return listOf(
             "install.sh" to File(dir, "install.sh"),
             "fakeroot" to File(dir, "bin/fakeroot"),
+            "sudo" to File(dir, "bin/sudo"),
             "yay" to File(proot.rootfs, "usr/local/bin/yay"),
         ).map { (asset, target) ->
             Managed.asset(context, "aur/$asset", target, Policy.Owned, executable = true)

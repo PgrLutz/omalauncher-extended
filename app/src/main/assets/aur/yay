@@ -11,9 +11,36 @@
 # The rootfs ships without base-devel, and a terminal's yay doesn't come
 # through install.sh: without its sudo makepkg and yay fall back to su and ask
 # for root's password (older installs get sudo only with a later setup step). A full sync, like install.sh: never a partial upgrade.
-pacman -Qq base-devel git >/dev/null 2>&1 || pacman -Syu --noconfirm --needed base-devel git || exit
+if [ "${OMALAUNCHER_ROOT:-}" = "ksu" ]; then
+    pacman -Qq base-devel git python >/dev/null 2>&1 || pacman -Syu --noconfirm --needed base-devel git python || exit
+else
+    pacman -Qq base-devel git >/dev/null 2>&1 || pacman -Syu --noconfirm --needed base-devel git || exit
+fi
 
-id builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
+if ! id builder >/dev/null 2>&1; then
+    if [ "${OMALAUNCHER_ROOT:-}" = "ksu" ]; then
+        useradd -r -m -d /home/builder -s /bin/bash builder
+    else
+        useradd -m -s /bin/bash builder
+    fi
+fi
+
+if [ "${OMALAUNCHER_ROOT:-}" = "ksu" ]; then
+    buid=$(id -u builder)
+    if [ "$buid" -ge 10000 ]; then
+        newid=960
+        while getent passwd "$newid" >/dev/null 2>&1 || getent group "$newid" >/dev/null 2>&1; do
+            newid=$((newid - 1))
+        done
+        groupmod -g "$newid" builder 2>/dev/null || groupadd -g "$newid" builder
+        usermod -u "$newid" -g "$newid" builder
+        chown -R builder:builder /home/builder
+    fi
+    getent group aid_inet >/dev/null 2>&1 && usermod -aG aid_inet builder 2>/dev/null || true
+    chmod a+r /etc/resolv.conf 2>/dev/null || true
+    chmod 755 /usr/local/lib/aur /usr/local/lib/aur/bin /usr/local/lib/aur/bin/fakeroot /usr/local/lib/aur/bin/sudo 2>/dev/null || true
+fi
+
 echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/aur-builder
 chmod 440 /etc/sudoers.d/aur-builder
 
@@ -22,6 +49,14 @@ chmod 440 /etc/sudoers.d/aur-builder
 build() {
     script=$1
     shift
+    if [ "${OMALAUNCHER_ROOT:-}" = "ksu" ] && [ -x /usr/local/lib/aur/bin/sudo ] && command -v python3 >/dev/null 2>&1; then
+        buid=$(id -u builder)
+        bgid=$(id -g builder)
+        bgroups=$(id -G builder | tr ' ' ',')
+        /usr/local/lib/aur/bin/sudo --oma-run "$buid" "$bgid" "$bgroups" -- \
+            /bin/sh -c "cd /home/builder && $script" yay "$@"
+        return $?
+    fi
     # -- first: su would read yay's own options (-S) as its.
     su -s /bin/sh -c "export PATH=/usr/local/lib/aur/bin:\$PATH; cd; $script" -- builder yay "$@"
 }

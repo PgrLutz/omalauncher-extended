@@ -22,6 +22,7 @@ class Managed(
     val file: File,
     val policy: Policy,
     val executable: Boolean = false,
+    val worldReadable: Boolean = false,
     val content: () -> ByteArray,
 ) {
     companion object {
@@ -29,8 +30,9 @@ class Managed(
             file: File,
             policy: Policy,
             executable: Boolean = false,
+            worldReadable: Boolean = false,
             content: () -> String,
-        ) = Managed(file, policy, executable) { content().toByteArray() }
+        ) = Managed(file, policy, executable, worldReadable) { content().toByteArray() }
 
         fun asset(
             context: Context,
@@ -38,7 +40,8 @@ class Managed(
             file: File,
             policy: Policy,
             executable: Boolean = false,
-        ) = Managed(file, policy, executable) { context.assets.open(path).use { it.readBytes() } }
+            worldReadable: Boolean = false,
+        ) = Managed(file, policy, executable, worldReadable) { context.assets.open(path).use { it.readBytes() } }
     }
 }
 
@@ -76,7 +79,9 @@ class ManagedFiles(
             try {
                 val bytes = m.content()
                 val sha = sha256Hex(bytes)
-                if (current != sha) writeAtomically(m.file, bytes, m.executable)
+                val readable = m.worldReadable || m.executable
+                if (current != sha) writeAtomically(m.file, bytes, m.executable, readable)
+                if (readable) ensureAccessible(m.file, base, m.executable)
                 next[key] = sha
             } catch (e: Exception) {
                 // Keeps the old record: the next sync tries again, and nothing counts as removed.
@@ -103,6 +108,22 @@ class ManagedFiles(
     private fun save(files: Map<String, String>) =
         Versioned.writeFile(manifest, VERSION, JSONObject(files as Map<*, *>))
 
+    private fun ensureAccessible(
+        file: File,
+        base: File,
+        executable: Boolean,
+    ) {
+        val stopPrefix = base.canonicalPath.trimEnd(File.separatorChar) + File.separatorChar
+        var dir = file.parentFile
+        while (dir != null && dir.canonicalPath.startsWith(stopPrefix)) {
+            dir.setReadable(true, false)
+            dir.setExecutable(true, false)
+            dir = dir.parentFile
+        }
+        file.setReadable(true, false)
+        if (executable) file.setExecutable(true, false)
+    }
+
     private companion object {
         const val VERSION = 1
 
@@ -118,6 +139,7 @@ fun writeAtomically(
     file: File,
     bytes: ByteArray,
     executable: Boolean = false,
+    worldReadable: Boolean = false,
 ) {
     file.parentFile?.mkdirs()
     val tmp = File(file.parentFile, ".${file.name}.tmp")
@@ -126,6 +148,7 @@ fun writeAtomically(
         it.write(bytes)
         it.fd.sync()
     }
+    if (executable || worldReadable) tmp.setReadable(true, false)
     if (executable) tmp.setExecutable(true, false)
     if (!tmp.renameTo(file)) {
         tmp.delete()

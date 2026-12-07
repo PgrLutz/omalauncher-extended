@@ -7,6 +7,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermission
 
 class ManagedFilesTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -88,6 +90,32 @@ class ManagedFilesTest {
     @Test fun executableFlag() {
         files.sync(listOf(Managed.text(File(base, "run"), Policy.Owned, executable = true) { "#!/bin/sh" }))
         assertTrue(File(base, "run").canExecute())
+    }
+
+    @Test fun worldReadableAndExecutablePermissions() {
+        val script = File(base, "usr/local/lib/aur/bin/yay")
+        files.sync(listOf(Managed.text(script, Policy.Owned, executable = true) { "#!/bin/sh\n" }))
+        val dirPerms = Files.getPosixFilePermissions(File(base, "usr/local/lib/aur").toPath())
+        val binPerms = Files.getPosixFilePermissions(File(base, "usr/local/lib/aur/bin").toPath())
+        val scriptPerms = Files.getPosixFilePermissions(script.toPath())
+        assertTrue(PosixFilePermission.OTHERS_READ in dirPerms)
+        assertTrue(PosixFilePermission.OTHERS_EXECUTE in dirPerms)
+        assertTrue(PosixFilePermission.OTHERS_READ in binPerms)
+        assertTrue(PosixFilePermission.OTHERS_EXECUTE in binPerms)
+        assertTrue(PosixFilePermission.OTHERS_READ in scriptPerms)
+        assertTrue(PosixFilePermission.OTHERS_EXECUTE in scriptPerms)
+
+        Files.setPosixFilePermissions(File(base, "usr/local/lib/aur").toPath(), setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE))
+        Files.setPosixFilePermissions(script.toPath(), setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE))
+        files.sync(listOf(Managed.text(script, Policy.Owned, executable = true) { "#!/bin/sh\n" }))
+        assertTrue(PosixFilePermission.OTHERS_READ in Files.getPosixFilePermissions(File(base, "usr/local/lib/aur").toPath()))
+        assertTrue(PosixFilePermission.OTHERS_READ in Files.getPosixFilePermissions(script.toPath()))
+
+        val resolv = File(base, "etc/resolv.conf")
+        writeAtomically(resolv, "nameserver 8.8.8.8\n".toByteArray(), worldReadable = true)
+        val resolvPerms = Files.getPosixFilePermissions(resolv.toPath())
+        assertTrue(PosixFilePermission.OTHERS_READ in resolvPerms)
+        assertFalse(PosixFilePermission.OTHERS_EXECUTE in resolvPerms)
     }
 
     @Test fun aFailedWriteRemovesNothingAndRetries() {

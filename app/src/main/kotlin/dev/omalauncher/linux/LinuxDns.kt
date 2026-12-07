@@ -48,8 +48,11 @@ class LinuxDns(
         val current = runCatching { file.readText() }.getOrNull()
         if (!managed(current)) return
         val text = resolvConf(servers, domains)
-        if (text == current) return
-        runCatching { writeAtomically(file, text.toByteArray()) }
+        if (text == current) {
+            runCatching { file.setReadable(true, false) }
+            return
+        }
+        runCatching { writeAtomically(file, text.toByteArray(), worldReadable = true) }
             .onFailure { Log.w(TAG, "can't write ${file.path}", it) }
     }
 
