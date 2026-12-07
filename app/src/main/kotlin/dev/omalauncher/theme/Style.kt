@@ -148,6 +148,7 @@ class Style(
                 true,
                 "The empty page after home's last, for new tiles; false shows it only while a tile is carried, to drop it on.",
             )
+        val PARALLAX = Setting.Flag("home.parallax", true, "The wallpaper slides a little as home's pages are swiped, the Android wallpaper too; false holds it still, centered.")
         val HOME_PAGE = Setting.Count("home.home-page", 1, -99..99, "The page home opens on and Home returns to: 1 is the first page of tiles, 0 the face left of it, -1 the one left of that. A number with no page of its own takes the first page after it, or the last page when it is past them all.")
         val COLUMNS = Setting.Count("home.columns", 6, 4..9, "Columns of home's grid. Fewer make bigger cells, and apps show their names under their icons once a cell is tall enough.")
         val FORCE_SINGLE_PAGE =
@@ -257,7 +258,7 @@ class Style(
             Setting.Text(
                 "gestures.double-tap",
                 "none",
-                "What double-tapping empty space on home does: \"none\" nothing, \"sleep\" screen off via KernelSU (keeps fingerprint unlock), \"quick-settings\", \"notifications\", \"search\", \"screenshot\", \"power-menu\", \"pages\", or \"settings\".",
+                "What a double tap on home does where no tile or face takes the taps: \"none\" nothing, \"lock\" locks the screen (once accessibility is on in settings › gestures), \"sleep\" screen off via KernelSU (keeps fingerprint unlock), \"quick-settings\", \"notifications\", \"search\", \"screenshot\", \"power-menu\", \"pages\", \"settings\", or a panel's file name in ~/.config/omalauncher/widgets (\"my-panel.owl\").",
             )
         val TWO_FINGER_UP =
             Setting.Text(
@@ -327,7 +328,7 @@ object StyleFile {
 
     val ALL: List<Setting<*>> =
         with(Style) {
-            listOf(THEME, BACKGROUND, FONT, APP_TILES, RECENT_APPS, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
+            listOf(THEME, BACKGROUND, FONT, APP_TILES, RECENT_APPS, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, PARALLAX, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
                 listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, DRAWER_ICONS, ICON_PACK, ICON_SHAPE, ICON_SIZE, ICON_BACKDROP, ICON_GRAYSCALE, ICON_TINT, ICON_HOME_LABELS, ICON_DRAWER_LABELS, BAR_SEARCH_ACTIONS, BAR_POSITION, BAR_ORDER, BAR_HEIGHT, BAR_WIDTH, RECENTS_SIZE, RECENTS_WIDTH, DRAWER_KEYBOARD, CORNER_SCALE) +
                 listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT, SNAPSHOT_BEFORE_UPDATE, SNAPSHOT_KEEP, SNAPSHOT_HOME, AGENT_STATUS, DESKTOP_AUTO_START, DESKTOP_SCALE, DESKTOP_MAX_TASKS)
         }

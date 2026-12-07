@@ -71,7 +71,7 @@ usage: omalauncher location       {lat, lon, accuracy (metres), time}, approxima
        omalauncher toggle <wifi|bluetooth|data|airplane|saver|nfc> [on|off]
                                   toggles a phone radio or mode via KernelSU root
        omalauncher root [diag]    {available, chroot} KernelSU root status (diag tests chroot)
-       omalauncher desktop [start|stop|park|spotlight|status|scale <val>|max-tasks <n>|launch <pkg>]
+       omalauncher desktop [start|stop|spotlight|status|scale <val>|max-tasks <n>|launch <pkg>]
                                   HDMI Omarchy desktop control and scaling
        omalauncher version        {version, versionCode, commands}
 

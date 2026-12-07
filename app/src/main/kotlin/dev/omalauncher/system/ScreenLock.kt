@@ -1,21 +1,42 @@
-package dev.omalauncher
+package dev.omalauncher.system
 
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import androidx.annotation.MainThread
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.omalauncher.App
+import dev.omalauncher.DesktopActivity
+import dev.omalauncher.SpotlightActivity
+import dev.omalauncher.SpotlightOverlay
 
-class HybridShortcutService : AccessibilityService() {
+class ScreenLock : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
 
+    @MainThread
     override fun onServiceConnected() {
-        super.onServiceConnected()
-        active = true
+        connected = this
+    }
+
+    @MainThread
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (connected === this) connected = null
+        return super.onUnbind(intent)
+    }
+
+    @MainThread
+    override fun onDestroy() {
+        if (connected === this) connected = null
+        super.onDestroy()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -30,7 +51,7 @@ class HybridShortcutService : AccessibilityService() {
                 !event.isMetaPressed &&
                 !event.isShiftPressed
         if (!isAltSpace) return false
-        if (DesktopActivity.isForeground || SpotlightOverlay.isShowing || HybridLauncherActivity.isForeground) {
+        if (DesktopActivity.isForeground || SpotlightOverlay.isShowing || SpotlightActivity.isForeground) {
             return false
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -38,45 +59,44 @@ class HybridShortcutService : AccessibilityService() {
             if (now - lastTriggerMs >= DEBOUNCE_MS) {
                 lastTriggerMs = now
                 if (Looper.myLooper() == Looper.getMainLooper()) {
-                    (application as? App)?.runtime?.openHybridLauncher(caller = this)
+                    (application as? App)?.runtime?.openSpotlight(caller = this)
                 } else {
-                    main.post { (application as? App)?.runtime?.openHybridLauncher(caller = this) }
+                    main.post { (application as? App)?.runtime?.openSpotlight(caller = this) }
                 }
             }
         }
         return true
     }
 
-    override fun onUnbind(intent: android.content.Intent?): Boolean {
-        active = false
-        return super.onUnbind(intent)
-    }
-
-    override fun onDestroy() {
-        active = false
-        super.onDestroy()
-    }
-
     companion object {
         private const val DEBOUNCE_MS = 250L
 
-        @Volatile
-        var active = false
-            private set
+        private var connected by mutableStateOf<ScreenLock?>(null)
 
-        @Volatile
-        private var lastTriggerMs = 0L
+        @Volatile private var declaredHere: Boolean? = null
+
+        @Volatile private var lastTriggerMs = 0L
+
+        val on: Boolean get() = connected != null
 
         fun isEnabled(context: Context): Boolean {
-            if (active) return true
+            if (on) return true
             val enabled =
                 runCatching {
                     Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
                 }.getOrNull() ?: return false
-            val component = ComponentName(context, HybridShortcutService::class.java)
+            val component = ComponentName(context, ScreenLock::class.java)
             val full = component.flattenToString()
             val shortName = component.flattenToShortString()
             return enabled.split(':').any { it.equals(full, ignoreCase = true) || it.equals(shortName, ignoreCase = true) }
         }
+
+        fun declared(context: Context): Boolean =
+            declaredHere ?: runCatching { context.packageManager.getServiceInfo(ComponentName(context, ScreenLock::class.java), 0) }.isSuccess.also { declaredHere = it }
+
+        @MainThread
+        fun lock(): Boolean = connected?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
+
+        fun settings(): Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

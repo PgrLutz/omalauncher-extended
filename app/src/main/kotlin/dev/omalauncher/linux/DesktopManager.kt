@@ -147,8 +147,6 @@ class DesktopManager(
 
     var onCloseActivity: (() -> Unit)? = null
 
-    var onParkActivity: (() -> Unit)? = null
-
     private var foregroundHost: Pair<Int, WeakReference<Activity>>? = null
 
     private val listener =
@@ -449,12 +447,6 @@ class DesktopManager(
                 onCloseActivity?.invoke()
             }
         }
-        return true
-    }
-
-    fun park(): Boolean {
-        if (!running || window == null) return false
-        onParkActivity?.invoke()
         return true
     }
 

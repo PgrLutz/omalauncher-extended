@@ -90,9 +90,6 @@ class DesktopActivity : ComponentActivity() {
         runtime.desktop.onCloseActivity = {
             if (!isFinishing && !isDestroyed) finishAndRemoveTask()
         }
-        runtime.desktop.onParkActivity = {
-            if (!isFinishing && !isDestroyed) moveTaskToBack(true)
-        }
         setContent {
             BackHandler(enabled = runtime.desktop.window != null) {}
             LeftToRight { DesktopContent() }
@@ -276,7 +273,6 @@ class DesktopActivity : ComponentActivity() {
         keyboardSink = null
         if (isFinishing) {
             runtime.desktop.onCloseActivity = null
-            runtime.desktop.onParkActivity = null
             if (runtime.desktop.running) runtime.desktop.stop()
         }
     }

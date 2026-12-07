@@ -37,9 +37,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import dev.omalauncher.HybridShortcutService
 import dev.omalauncher.Runtime
 import dev.omalauncher.R
+import dev.omalauncher.system.ScreenLock
 import dev.omalauncher.linux.KernelSu
 import dev.omalauncher.linux.AGENTS
 import dev.omalauncher.linux.DesktopManager
@@ -340,7 +340,7 @@ private fun DesktopRow(runtime: Runtime) {
     val installState = desktop.installState
     val active = desktop.running
     val installed = desktop.installed
-    val shortcutOn = remember(resumeTick) { HybridShortcutService.isEnabled(context) }
+    val shortcutOn = remember(resumeTick) { ScreenLock.on || ScreenLock.isEnabled(context) }
     val overlayOn = remember(resumeTick) { Settings.canDrawOverlays(context) }
     val autoStart = runtime.style.style[Style.DESKTOP_AUTO_START]
     val scalePref = runtime.style.style[Style.DESKTOP_SCALE]
@@ -386,14 +386,14 @@ private fun DesktopRow(runtime: Runtime) {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             BracketAction(stringResource(R.string.linux_desktop_open_apps), Palette.accent, Modifier.passesKeys()) {
-                runtime.openHybridLauncher()
+                runtime.openSpotlight()
             }
             BracketAction(
                 stringResource(if (shortcutOn) R.string.linux_desktop_shortcut_on else R.string.linux_desktop_shortcut_off),
                 if (shortcutOn) Palette.green else Palette.muted,
                 Modifier.passesKeys(),
             ) {
-                runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                runCatching { context.startActivity(ScreenLock.settings()) }
             }
             BracketAction(
                 stringResource(if (overlayOn) R.string.linux_desktop_overlay_on else R.string.linux_desktop_overlay_off),

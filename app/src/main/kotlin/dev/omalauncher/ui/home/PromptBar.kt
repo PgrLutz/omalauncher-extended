@@ -86,6 +86,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import dev.omalauncher.system.SearchIntents
 import dev.omalauncher.system.hasPermission
 import dev.omalauncher.ui.ChoicePopup
+import dev.omalauncher.ui.ClearTextButton
 import dev.omalauncher.ui.EdgeGap
 import dev.omalauncher.ui.Glyph
 import dev.omalauncher.ui.HomeGap
@@ -357,6 +358,7 @@ internal fun PromptBar(
                         }
                     },
                 )
+                if (text.isNotEmpty() && !listening) ClearTextButton { state.query = "" }
                 val enter = drawer()?.enterHint() ?: stringResource(R.string.prompt_enter_search)
                 if (text.isNotBlank() && !listening) {
                     if (enter.isNotEmpty()) {

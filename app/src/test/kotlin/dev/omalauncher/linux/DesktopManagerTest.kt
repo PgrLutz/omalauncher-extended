@@ -1,6 +1,6 @@
 package dev.omalauncher.linux
 
-import dev.omalauncher.HybridLauncherActivity
+import dev.omalauncher.SpotlightActivity
 import dev.omalauncher.theme.DesktopTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -94,8 +94,8 @@ class DesktopManagerTest {
     }
 
     @Test
-    fun hybridLauncherActionConstant() {
-        assertEquals("dev.omalauncher.action.HYBRID_LAUNCHER", HybridLauncherActivity.ACTION)
+    fun spotlightActionConstant() {
+        assertEquals("dev.omalauncher.action.SPOTLIGHT", SpotlightActivity.ACTION)
     }
 
     @Test

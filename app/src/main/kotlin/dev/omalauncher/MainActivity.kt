@@ -14,6 +14,7 @@ import android.view.Display
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +90,7 @@ class MainActivity : ComponentActivity() {
         if (!roles.isRoleAvailable(RoleManager.ROLE_HOME) || roles.isRoleHeld(RoleManager.ROLE_HOME)) return
         val prefs = LauncherData.prefs(this)
         if (prefs.getBoolean("home_role_asked", false)) return
-        prefs.edit().putBoolean("home_role_asked", true).apply()
+        prefs.edit { putBoolean("home_role_asked", true) }
         @Suppress("DEPRECATION")
         startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), 1)
     }
@@ -195,7 +196,7 @@ class MainActivity : ComponentActivity() {
             !event.isMetaPressed &&
             event.action == KeyEvent.ACTION_DOWN
         ) {
-            if (event.repeatCount == 0) runtime.openHybridLauncher(runtime.desktop.preferredExternalDisplayId())
+            if (event.repeatCount == 0) runtime.openSpotlight(runtime.desktop.preferredExternalDisplayId())
             return true
         }
         if (event.isMetaPressed && event.action == KeyEvent.ACTION_DOWN && shortcut(event.keyCode)) return true

@@ -5,7 +5,6 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
 import android.content.Intent
-import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
@@ -18,6 +17,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import dev.omalauncher.linux.AGENTS
 import dev.omalauncher.linux.Agent
 import dev.omalauncher.linux.AgentStore
@@ -135,7 +136,7 @@ class Runtime(
     val phoneFolders = PhoneFolders(context)
 
     /** `omalauncher` in the guest; `phone` is its old name. */
-    private val phoneBridge by lazy { PhoneBridge(context, proot, location, calendar, { widgets.airpods }, phoneFolders, { computerLink }, { deviceSync }, { desktop }, scope, openSpotlight = { openHybridLauncher() }) }
+    private val phoneBridge by lazy { PhoneBridge(context, proot, location, calendar, { widgets.airpods }, phoneFolders, { computerLink }, { deviceSync }, { desktop }, scope, openSpotlight = { openSpotlight() }) }
 
     /** Computers linked through the Omarchy plugin, over SSH to the guest. */
     val computerLink: ComputerLink by lazy { ComputerLink(context, proot, widgets, themes, scope, { deviceSync.devices.isNotEmpty() }).also { it.onPauseChanged = { deviceSync.pauseChanged() } } }
@@ -250,13 +251,13 @@ class Runtime(
 
     private fun saveStopped(stopped: Boolean) {
         linuxStopped = stopped
-        prefs.edit().putBoolean(LINUX_STOPPED, stopped).apply()
+        prefs.edit { putBoolean(LINUX_STOPPED, stopped) }
     }
 
     init {
         proot.stopped = linuxStopped
         // Saved, so removing Linux later doesn't bring the first-run screen back.
-        if (launcherReady) prefs.edit().putBoolean(SETUP_DONE, true).apply()
+        if (launcherReady) prefs.edit { putBoolean(SETUP_DONE, true) }
         // Android's share sheet lists Linux only while it's installed; ShareInActivity's alias starts off
         scope.launch {
             bootstrap.state.collect { state ->
@@ -337,7 +338,7 @@ class Runtime(
         desktop.startWindowActivity(
             Intent()
                 .setClassName(context, "dev.omalauncher.$activity")
-                .setData(Uri.parse(uri))
+                .setData(uri.toUri())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
             displayId,
             bounds,
@@ -372,7 +373,7 @@ class Runtime(
     }
 
     fun finishWelcome() {
-        prefs.edit().putBoolean(SETUP_DONE, true).apply()
+        prefs.edit { putBoolean(SETUP_DONE, true) }
         launcherReady = true
         scope.launch { themes.ensureRelease() }
     }
@@ -843,7 +844,7 @@ class Runtime(
 
     fun iconNamed(name: String): ImageBitmap? = linuxApps.apps.firstOrNull { it.name == name }?.let { linuxApps.icons[it.id] }
 
-    fun openHybridLauncher(
+    fun openSpotlight(
         displayId: Int = desktop.preferredExternalDisplayId(),
         caller: Context? = null,
     ) {
@@ -855,9 +856,9 @@ class Runtime(
             return
         }
         val intent =
-            Intent(context, HybridLauncherActivity::class.java)
-                .setAction(HybridLauncherActivity.ACTION)
-                .putExtra(HybridLauncherActivity.EXTRA_DISPLAY_ID, displayId)
+            Intent(context, SpotlightActivity::class.java)
+                .setAction(SpotlightActivity.ACTION)
+                .putExtra(SpotlightActivity.EXTRA_DISPLAY_ID, displayId)
         val bounds = if (displayId != Display.DEFAULT_DISPLAY) desktop.hybridLauncherBounds(displayId) else null
         desktop.startWindowActivity(intent, displayId, bounds, caller)
     }

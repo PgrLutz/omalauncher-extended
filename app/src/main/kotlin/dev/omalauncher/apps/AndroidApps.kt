@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import dev.omalauncher.ui.IconLook
 import dev.omalauncher.ui.drawAppDrawable
 import dev.omalauncher.ui.finishIcon
@@ -503,7 +505,7 @@ class AndroidAppCatalog(
     fun uninstall(app: AndroidApp) {
         runCatching {
             context.startActivity(
-                Intent(Intent.ACTION_DELETE, Uri.parse("package:" + app.component.packageName))
+                Intent(Intent.ACTION_DELETE, ("package:" + app.component.packageName).toUri())
                     .putExtra(Intent.EXTRA_USER, app.user)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )

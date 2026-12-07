@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.createBitmap
 import dev.omalauncher.ui.ExtraKeys
 import dev.omalauncher.ui.ImagePicker
 import dev.omalauncher.ui.KeyboardSink
@@ -259,7 +260,7 @@ class LinuxWindowActivity : InstantActivity() {
             !event.isMetaPressed &&
             event.action == KeyEvent.ACTION_DOWN
         ) {
-            if (event.repeatCount == 0) runtime.openHybridLauncher(currentDisplayId())
+            if (event.repeatCount == 0) runtime.openSpotlight(currentDisplayId())
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_K &&
@@ -316,7 +317,7 @@ internal fun taskIcon(
     accent: Int,
 ): Bitmap {
     val size = 192
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val bmp = createBitmap(size, size)
     val canvas = Canvas(bmp)
     canvas.drawColor(background)
     val words = name.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }

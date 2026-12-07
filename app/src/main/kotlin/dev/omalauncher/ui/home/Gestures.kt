@@ -3,12 +3,12 @@ package dev.omalauncher.ui.home
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -17,6 +17,7 @@ import dev.omalauncher.ui.settings.SettingsPage
 import kotlin.math.abs
 import kotlin.math.hypot
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -35,7 +36,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.edit
 import dev.omalauncher.storage.LauncherData
+import dev.omalauncher.system.ScreenLock
+import dev.omalauncher.ui.RestrictedSettings
 import dev.omalauncher.R
 import dev.omalauncher.Runtime
 import dev.omalauncher.linux.KernelSu
@@ -51,6 +55,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import dev.omalauncher.ui.BelowAnchorEnd
+import dev.omalauncher.ui.BracketAction
 import dev.omalauncher.ui.ChoicePopup
 import dev.omalauncher.ui.Glyph
 import dev.omalauncher.ui.LauncherStyle
@@ -95,17 +100,30 @@ class Gestures(
         get() = LauncherStyle.style[Style.PINCH_OUT]
         set(choice) = style.update { it.with(Style.PINCH_OUT, choice) }
 
+    val canLock: Boolean get() = ScreenLock.declared(context)
+
+    fun forget(panel: String) {
+        if (swipeUp == panel) swipeUp = Style.SWIPE_UP.default
+        if (swipeDown == panel) swipeDown = Style.SWIPE_DOWN.default
+        if (doubleTap == panel) doubleTap = Style.DOUBLE_TAP.default
+        if (twoFingerUp == panel) twoFingerUp = Style.TWO_FINGER_UP.default
+        if (twoFingerDown == panel) twoFingerDown = Style.TWO_FINGER_DOWN.default
+        if (pinchIn == panel) pinchIn = Style.PINCH_IN.default
+        if (pinchOut == panel) pinchOut = Style.PINCH_OUT.default
+    }
+
     init {
         // Launchers before style.toml kept swipe up in preferences; moved over once, and left there for a downgrade.
         val prefs = LauncherData.prefs(context)
         if (!prefs.getBoolean(MOVED, false)) {
             if (prefs.getString(OLD_SWIPE_UP, null) == NONE) swipeUp = NONE
-            prefs.edit().putBoolean(MOVED, true).apply()
+            prefs.edit { putBoolean(MOVED, true) }
         }
     }
 
     companion object {
         const val NONE = "none"
+        const val LOCK = "lock"
         const val QUICK_SETTINGS = "quick-settings"
         const val NOTIFICATIONS = "notifications"
         const val SEARCH = "search"
@@ -118,7 +136,7 @@ class Gestures(
         private const val MOVED = "gestures_in_style"
 
         fun isSystemShade(choice: String): Boolean =
-            choice == QUICK_SETTINGS || choice == NOTIFICATIONS || choice == SEARCH || choice == SLEEP || choice == SCREENSHOT || choice == POWER_MENU || choice == PAGES || choice == SETTINGS
+            choice == LOCK || choice == QUICK_SETTINGS || choice == NOTIFICATIONS || choice == SEARCH || choice == SLEEP || choice == SCREENSHOT || choice == POWER_MENU || choice == PAGES || choice == SETTINGS
     }
 }
 
@@ -128,9 +146,14 @@ internal fun Runtime.expandShade(
     choice: String,
     onSearch: () -> Unit = {},
     onPage: (SettingsPage) -> Unit = {},
+    onLockOff: () -> Unit = {},
 ): Boolean {
     if (!Gestures.isSystemShade(choice)) return false
     when (choice) {
+        Gestures.LOCK -> {
+            if (gestures.canLock && !ScreenLock.lock()) onLockOff()
+            return true
+        }
         Gestures.SEARCH -> {
             onSearch()
             return true
@@ -167,18 +190,32 @@ internal fun Runtime.expandShade(
 }
 
 internal fun Runtime.gestureLabel(choice: String) =
-    when (choice) {
-        Gestures.NONE -> gestures.context.getString(R.string.gestures_nothing)
-        Gestures.QUICK_SETTINGS -> gestures.context.getString(R.string.gestures_quick_settings)
-        Gestures.NOTIFICATIONS -> gestures.context.getString(R.string.gestures_notifications)
-        Gestures.SEARCH -> gestures.context.getString(R.string.gestures_search)
-        Gestures.SLEEP -> gestures.context.getString(R.string.gestures_sleep)
-        Gestures.SCREENSHOT -> gestures.context.getString(R.string.gestures_screenshot)
-        Gestures.POWER_MENU -> gestures.context.getString(R.string.gestures_power_menu)
-        Gestures.PAGES -> gestures.context.getString(R.string.gestures_pages)
-        Gestures.SETTINGS -> gestures.context.getString(R.string.gestures_settings)
+    when {
+        choice == Gestures.NONE -> gestures.context.getString(R.string.gestures_nothing)
+        choice == Gestures.LOCK && gestures.canLock -> gestures.context.getString(R.string.gestures_lock)
+        choice == Gestures.QUICK_SETTINGS -> gestures.context.getString(R.string.gestures_quick_settings)
+        choice == Gestures.NOTIFICATIONS -> gestures.context.getString(R.string.gestures_notifications)
+        choice == Gestures.SEARCH -> gestures.context.getString(R.string.gestures_search)
+        choice == Gestures.SLEEP -> gestures.context.getString(R.string.gestures_sleep)
+        choice == Gestures.SCREENSHOT -> gestures.context.getString(R.string.gestures_screenshot)
+        choice == Gestures.POWER_MENU -> gestures.context.getString(R.string.gestures_power_menu)
+        choice == Gestures.PAGES -> gestures.context.getString(R.string.gestures_pages)
+        choice == Gestures.SETTINGS -> gestures.context.getString(R.string.gestures_settings)
         else -> widgets.panels().firstOrNull { it.file.name == choice }?.name ?: choice.removeSuffix(".owl")
     }
+
+internal fun Runtime.doubleTapAction(
+    state: LauncherState,
+    onLockOff: () -> Unit,
+): (() -> Unit)? {
+    val choice = gestures.doubleTap
+    return when {
+        choice == Gestures.NONE -> null
+        choice == Gestures.LOCK -> if (gestures.canLock) ({ if (!ScreenLock.lock()) onLockOff() }) else null
+        Gestures.isSystemShade(choice) -> ({ expandShade(choice, onSearch = { state.promptRequest = PromptRequest.Type }, onPage = state::show, onLockOff = onLockOff) })
+        else -> ({ panelOf(choice)?.let(state::openPull) })
+    }
+}
 
 internal fun Runtime.gestureProblems(): List<Pair<String, List<String>>> {
     val context = gestures.context
@@ -188,7 +225,8 @@ internal fun Runtime.gestureProblems(): List<Pair<String, List<String>>> {
     val drawerShows = context.getString(R.string.gestures_drawer_shows, drawer)
     val meanwhile =
         linkedMapOf(gestures.swipeUp to drawerShows, WidgetEngine.DRAWER to drawerShows) +
-            (gestures.swipeDown to context.getString(R.string.gestures_swipe_down_nothing))
+            (gestures.swipeDown to context.getString(R.string.gestures_swipe_down_nothing)) +
+            (gestures.doubleTap to context.getString(R.string.gestures_double_tap_nothing))
     val panels =
         meanwhile.mapNotNull { (choice, what) ->
             val spec = widgets.panels().firstOrNull { it.file.name == choice && it.error != null } ?: return@mapNotNull null
@@ -260,7 +298,7 @@ internal fun Modifier.homeSwipe(
                         drag.distance += dy
                         if (!drag.triggered && drag.distance >= shadeThreshold) {
                             drag.triggered = true
-                            runtime.expandShade(gestures.swipeDown, onSearch = { state.promptRequest = PromptRequest.Type }, onPage = state::show)
+                            runtime.expandShade(gestures.swipeDown, onSearch = { state.promptRequest = PromptRequest.Type }, onPage = state::show, onLockOff = { state.show(SettingsPage.Gestures) })
                         }
                     }
                     else -> {}
@@ -276,7 +314,7 @@ internal fun Modifier.homeSwipe(
             when (drag.kind) {
                 HomeDrag.Drawer -> state.settle(velocity)
                 HomeDrag.Pull -> state.settlePull(velocity)
-                HomeDrag.Shade -> if (!drag.triggered && velocity > 400f) runtime.expandShade(gestures.swipeDown, onSearch = { state.promptRequest = PromptRequest.Type }, onPage = state::show)
+                HomeDrag.Shade -> if (!drag.triggered && velocity > 400f) runtime.expandShade(gestures.swipeDown, onSearch = { state.promptRequest = PromptRequest.Type }, onPage = state::show, onLockOff = { state.show(SettingsPage.Gestures) })
                 else -> {}
             }
             drag.kind = HomeDrag.Undecided
@@ -284,55 +322,6 @@ internal fun Modifier.homeSwipe(
             drag.triggered = false
         },
     )
-}
-
-@Composable
-internal fun Modifier.homeDoubleTap(
-    runtime: Runtime,
-    state: LauncherState,
-    enabled: Boolean = true,
-): Modifier {
-    val choice = runtime.gestures.doubleTap
-    if (!enabled || choice == Gestures.NONE) return this
-    val doubleSlop = with(LocalDensity.current) { 100.dp.toPx() }
-    return pointerInput(choice, doubleSlop) {
-        var lastUpAt = 0L
-        var lastUpPos = Offset.Zero
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = true)
-            val downAt = down.uptimeMillis
-            val downPos = down.position
-            var cancelled = false
-            var upAt = 0L
-            var upPos = downPos
-            while (true) {
-                val event = awaitPointerEvent()
-                if (event.changes.size > 1) {
-                    cancelled = true
-                    break
-                }
-                val change = event.changes.firstOrNull { it.id == down.id }
-                if (change == null || change.isConsumed || (change.position - downPos).getDistance() > viewConfiguration.touchSlop) {
-                    cancelled = true
-                    break
-                }
-                if (!change.pressed) {
-                    upAt = change.uptimeMillis
-                    upPos = change.position
-                    break
-                }
-            }
-            if (cancelled || upAt - downAt > viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
-            val dt = upAt - lastUpAt
-            if (lastUpAt > 0L && dt in viewConfiguration.doubleTapMinTimeMillis..viewConfiguration.doubleTapTimeoutMillis && (upPos - lastUpPos).getDistance() <= doubleSlop) {
-                lastUpAt = 0L
-                runGestureChoice(runtime, state, choice)
-            } else {
-                lastUpAt = upAt
-                lastUpPos = upPos
-            }
-        }
-    }
 }
 
 internal enum class TwoFingerMove { Up, Down, PinchIn, PinchOut, Sideways }
@@ -366,7 +355,7 @@ private fun runGestureChoice(
     choice: String,
 ) {
     if (choice == Gestures.NONE) return
-    if (runtime.expandShade(choice, onSearch = { state.promptRequest = PromptRequest.Type }, onPage = state::show)) return
+    if (runtime.expandShade(choice, onSearch = { state.promptRequest = PromptRequest.Type }, onPage = state::show, onLockOff = { state.show(SettingsPage.Gestures) })) return
     runtime.panelOf(choice)?.let { panel -> state.openPull(panel) }
 }
 
@@ -477,10 +466,12 @@ fun GesturesScreen(
     runtime: Runtime,
     onDismiss: () -> Unit,
     onAgent: (title: String, command: (bin: String) -> String) -> Unit,
+    onStore: () -> Unit,
 ) {
     val gestures = runtime.gestures
     val panels = runtime.widgets.panels().map { it.file.name to if (it.program == null) stringResource(R.string.gestures_has_errors, it.name) else it.name }
     val nothing = Gestures.NONE to stringResource(R.string.gestures_nothing)
+    val lock = if (gestures.canLock) listOf(Gestures.LOCK to stringResource(R.string.gestures_lock)) else emptyList()
     val systemShades =
         listOf(
             Gestures.QUICK_SETTINGS to stringResource(R.string.gestures_quick_settings),
@@ -492,7 +483,8 @@ fun GesturesScreen(
             Gestures.PAGES to stringResource(R.string.gestures_pages),
             Gestures.SETTINGS to stringResource(R.string.gestures_settings),
         )
-    val allActions = listOf(nothing) + systemShades + panels
+    val allActions = listOf(nothing) + lock + systemShades + panels
+    val usesLock = listOf(gestures.doubleTap, gestures.swipeDown, gestures.twoFingerUp, gestures.twoFingerDown, gestures.pinchIn, gestures.pinchOut).any { it == Gestures.LOCK }
     OverlayPanel(stringResource(R.string.gestures_title), onDismiss, contentWidth = ReadingWidth) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             GestureRow(stringResource(R.string.gestures_swipe_up), panels + listOf(nothing), gestures.swipeUp) { gestures.swipeUp = it }
@@ -502,6 +494,7 @@ fun GesturesScreen(
             EditPanel(runtime, gestures.swipeDown, onAgent)
             Spacer(Modifier.height(8.dp))
             GestureRow(stringResource(R.string.gestures_double_tap), allActions, gestures.doubleTap) { gestures.doubleTap = it }
+            EditPanel(runtime, gestures.doubleTap, onAgent)
             Spacer(Modifier.height(8.dp))
             GestureRow(stringResource(R.string.gestures_two_finger_up), allActions, gestures.twoFingerUp) { gestures.twoFingerUp = it }
             Spacer(Modifier.height(8.dp))
@@ -510,11 +503,49 @@ fun GesturesScreen(
             GestureRow(stringResource(R.string.gestures_pinch_in), allActions, gestures.pinchIn) { gestures.pinchIn = it }
             Spacer(Modifier.height(8.dp))
             GestureRow(stringResource(R.string.gestures_pinch_out), allActions, gestures.pinchOut) { gestures.pinchOut = it }
+            if (usesLock && gestures.canLock) ScreenLockRow(gestures.context)
+            Spacer(Modifier.height(8.dp))
+            BracketAction(stringResource(R.string.gestures_store), Palette.accent, Modifier.padding(start = 6.dp), onStore)
             BasicText(
                 stringResource(R.string.gestures_hint),
                 Modifier.padding(top = 12.dp, start = 14.dp, end = 14.dp),
                 style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small),
             )
+        }
+    }
+}
+
+@Composable
+private fun ScreenLockRow(context: Context) {
+    val on = ScreenLock.on
+    val restricted = !on && RestrictedSettings.blocksAccessibility(Build.VERSION.SDK_INT, RestrictedSettings.source(context))
+    Column(Modifier.padding(start = 6.dp, top = 2.dp).fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { runCatching { context.startActivity(ScreenLock.settings()) } }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                "[ ${stringResource(if (on) R.string.gestures_lock_settings else R.string.gestures_lock_allow)} ]",
+                Modifier.padding(end = 8.dp),
+                style = Mono.copy(color = if (on) Palette.muted else Palette.accent),
+            )
+            BasicText(
+                stringResource(if (on) R.string.gestures_lock_on else R.string.gestures_lock_off),
+                style = Mono.copy(color = if (on) Palette.green else Palette.muted, fontSize = TextSize.Small),
+            )
+        }
+        if (!on) {
+            val notes = listOf(R.string.gestures_lock_why) + if (restricted) listOf(R.string.gestures_lock_restricted) else emptyList()
+            for (note in notes) {
+                BasicText(
+                    stringResource(note),
+                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small),
+                )
+            }
         }
     }
 }

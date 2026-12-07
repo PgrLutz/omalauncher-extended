@@ -476,10 +476,6 @@ class PhoneBridge(
                 withContext(Dispatchers.Main) { mgr.stop() }
                 Answer.Ok(mgr.statusJson())
             }
-            "park" -> {
-                val ok = withContext(Dispatchers.Main) { mgr.park() }
-                if (ok) Answer.Ok(mgr.statusJson()) else Answer.Error("desktop is not running")
-            }
             "spotlight" -> {
                 withContext(Dispatchers.Main) { openSpotlight() }
                 Answer.Ok(mgr.statusJson())
@@ -507,7 +503,7 @@ class PhoneBridge(
                 withContext(Dispatchers.Main) { mgr.setScale(parsed) }
                 Answer.Ok(mgr.statusJson())
             }
-            else -> Answer.Usage("desktop: start, stop, park, spotlight, status, scale <val>, max-tasks <n>, or launch <pkg>")
+            else -> Answer.Usage("desktop: start, stop, spotlight, status, scale <val>, max-tasks <n>, or launch <pkg>")
         }
     }
 

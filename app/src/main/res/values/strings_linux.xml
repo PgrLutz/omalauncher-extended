@@ -194,10 +194,9 @@
     <string name="linux_desktop_shortcut_off">alt+space: off</string>
     <string name="linux_desktop_overlay_on">overlay: on</string>
     <string name="linux_desktop_overlay_off">overlay: off</string>
-    <string name="linux_desktop_shortcut_desc">Opens Omalauncher Spotlight when you press Alt+Space on a hardware keyboard. Reads no screen content.</string>
     <string name="linux_desktop_max_tasks_auto">max windows: system</string>
     <string name="linux_desktop_max_tasks_value">max windows: %1$d</string>
-    <string name="linux_desktop_open_sway">desktop</string>
+    <string name="linux_desktop_open_desktop">desktop</string>
     <string name="linux_desktop_open_terminal">terminal</string>
     <string name="linux_desktop_open_apps">apps</string>
     <string name="attribution_location">widget weather and location</string>
@@ -291,7 +290,7 @@
     <!-- Settings › licenses. -->
     <string name="licenses_title">licenses</string>
     <!-- %1$s: the app's version. -->
-    <string name="licenses_header">Omalauncher %1$s · © 2026 Simon Schubert\n\nIt includes the open source software below.</string>
+    <string name="licenses_header">Omalauncher Extended %1$s · Fork of Omalauncher © 2026 Simon Schubert\n\nIt includes the open source software below.</string>
     <string name="licenses_website">website</string>
     <string name="licenses_source">source code</string>
     <!-- What each open source component does in the app, after its license. -->

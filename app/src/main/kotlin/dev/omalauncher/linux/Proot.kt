@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import dev.omalauncher.storage.LauncherData
 import dev.omalauncher.storage.PhoneStorage
 import dev.omalauncher.upgrade.Managed
@@ -47,7 +48,7 @@ class Proot(
 
     fun changeCpuPinning(on: Boolean) {
         cpuPinning = on
-        prefs.edit().putBoolean(CPU_PINNING, on).apply()
+        prefs.edit { putBoolean(CPU_PINNING, on) }
     }
 
     private val chrootScript = File(filesDir, "enter_chroot.sh")

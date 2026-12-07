@@ -347,7 +347,7 @@ internal fun SpotlightPanel(
                 }
                 Spacer(Modifier.weight(1f))
                 BracketAction(
-                    stringResource(R.string.linux_desktop_open_sway),
+                    stringResource(R.string.linux_desktop_open_desktop),
                     if (runtime.desktop.running) Palette.green else Palette.accent,
                 ) {
                     runtime.desktop.start(targetDisplayId)
@@ -614,7 +614,7 @@ object SpotlightOverlay {
     }
 }
 
-class HybridLauncherActivity : ComponentActivity() {
+class SpotlightActivity : ComponentActivity() {
     private val runtime get() = (application as App).runtime
     private var selectedIndex by mutableIntStateOf(0)
     private var itemCount = 0
@@ -697,7 +697,7 @@ class HybridLauncherActivity : ComponentActivity() {
     }
 
     companion object {
-        const val ACTION = "dev.omalauncher.action.HYBRID_LAUNCHER"
+        const val ACTION = "dev.omalauncher.action.SPOTLIGHT"
         const val EXTRA_DISPLAY_ID = "display_id"
 
         @Volatile

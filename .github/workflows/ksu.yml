@@ -84,10 +84,10 @@ jobs:
       - name: Test and build KSU APK
         run: ./gradlew :owl:test :app:testKsuDebugUnitTest :app:assembleKsuRelease
 
-      - name: Upload omalauncher-ksu.apk
+      - name: Upload omalauncher-extended.apk
         uses: actions/upload-artifact@v7
         with:
-          name: omalauncher-ksu-apk
+          name: omalauncher-extended-apk
           path: app/build/outputs/apk/ksu/release/app-ksu-release.apk
 
   publish-release:
@@ -100,21 +100,21 @@ jobs:
       - name: Download launcher APK artifact
         uses: actions/download-artifact@v7
         with:
-          name: omalauncher-ksu-apk
+          name: omalauncher-extended-apk
           path: release-files
 
       - name: Publish GitHub Release for version tags
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mv release-files/app-ksu-release.apk release-files/omalauncher-ksu.apk
+          mv release-files/app-ksu-release.apk release-files/omalauncher-extended.apk
           ls -la release-files/
           gh release create "${GITHUB_REF_NAME}" \
-            release-files/omalauncher-ksu.apk \
+            release-files/omalauncher-extended.apk \
             --repo "${{ github.repository }}" \
-            --title "Omalauncher KSU ${GITHUB_REF_NAME}" \
+            --title "Omalauncher Extended ${GITHUB_REF_NAME}" \
             --generate-notes || \
             gh release upload "${GITHUB_REF_NAME}" \
-              release-files/omalauncher-ksu.apk \
+              release-files/omalauncher-extended.apk \
               --repo "${{ github.repository }}" \
               --clobber

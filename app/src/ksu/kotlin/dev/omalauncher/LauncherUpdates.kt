@@ -104,12 +104,12 @@ class LauncherUpdates(
 
     private fun downloadApk(url: String): File? {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val tmp = File(dir, "omalauncher-ksu.apk.tmp")
-        val dest = File(dir, "omalauncher-ksu.apk")
+        val tmp = File(dir, "omalauncher-extended.apk.tmp")
+        val dest = File(dir, "omalauncher-extended.apk")
         val conn = openHttp(url, connectTimeout = 15_000, readTimeout = 60_000)
         try {
             conn.instanceFollowRedirects = true
-            conn.setRequestProperty("User-Agent", "omalauncher-ksu")
+            conn.setRequestProperty("User-Agent", "omalauncher-extended")
             if (conn.responseCode !in 200..299) return null
             conn.inputStream.use { input ->
                 tmp.outputStream().use { output -> input.copyTo(output) }
@@ -159,20 +159,27 @@ class LauncherUpdates(
         const val RELEASES = "https://api.github.com/repos/TRESPSSR/omalauncher/releases?per_page=15"
         const val CHECK_EVERY = 60 * 60_000L
         private const val MIN_APK_BYTES = 1_000_000L
-        private val TAG_VERSION = Regex("""(?:ksu-)?v(\d+(?:\.\d+)*)(?:-.*)?""")
+        private val TAG_VERSION = Regex("""(?:ksu-)?v(\d+(?:\.\d+)*)(?:-ext\.(\d+))?(?:-.*)?""")
+
+        private val VERSION_PATTERN = Regex("""(?:ksu-)?v?(\d+(?:\.\d+)*)(?:-ext\.(\d+))?(?:-.*)?""")
 
         fun newerRelease(
             json: String,
             current: String,
         ): ReleaseUpdate? {
             val releases = JSONArray(json)
+            val requireExt = "-ext." in current
             val candidates =
                 (0 until releases.length()).mapNotNull { i ->
                     val r = releases.getJSONObject(i)
                     if (r.optBoolean("draft") || r.optBoolean("prerelease")) return@mapNotNull null
-                    val version = TAG_VERSION.matchEntire(r.optString("tag_name"))?.groupValues?.get(1) ?: return@mapNotNull null
+                    val match = TAG_VERSION.matchEntire(r.optString("tag_name")) ?: return@mapNotNull null
+                    val base = match.groupValues[1]
+                    val ext = match.groupValues[2]
+                    if (requireExt && ext.isEmpty()) return@mapNotNull null
+                    val version = if (ext.isNotEmpty()) "$base-ext.$ext" else base
                     val assets = r.optJSONArray("assets")
-                    var ksuApk: String? = null
+                    var preferredApk: String? = null
                     var anyApk: String? = null
                     if (assets != null) {
                         for (j in 0 until assets.length()) {
@@ -181,11 +188,15 @@ class LauncherUpdates(
                             val url = a.optString("browser_download_url").takeIf { it.startsWith("https://") } ?: continue
                             if (name.endsWith(".apk")) {
                                 if (anyApk == null) anyApk = url
-                                if ("ksu" in name && ksuApk == null) ksuApk = url
+                                if ("extended" in name) {
+                                    preferredApk = url
+                                } else if ("ksu" in name && preferredApk == null) {
+                                    preferredApk = url
+                                }
                             }
                         }
                     }
-                    ReleaseUpdate(version, r.optString("html_url"), ksuApk ?: anyApk)
+                    ReleaseUpdate(version, r.optString("html_url"), preferredApk ?: anyApk)
                 }
             return candidates
                 .filter { compareVersions(it.version, current) > 0 }
@@ -196,13 +207,17 @@ class LauncherUpdates(
             a: String,
             b: String,
         ): Int {
-            val x = a.split('.').map { it.toIntOrNull() ?: 0 }
-            val y = b.split('.').map { it.toIntOrNull() ?: 0 }
+            val ma = VERSION_PATTERN.matchEntire(a.trim())
+            val mb = VERSION_PATTERN.matchEntire(b.trim())
+            val x = (ma?.groupValues?.get(1) ?: a).split('.').map { it.toIntOrNull() ?: 0 }
+            val y = (mb?.groupValues?.get(1) ?: b).split('.').map { it.toIntOrNull() ?: 0 }
             for (i in 0 until maxOf(x.size, y.size)) {
                 val c = x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 })
                 if (c != 0) return c
             }
-            return 0
+            val extA = ma?.groupValues?.get(2)?.toIntOrNull() ?: 0
+            val extB = mb?.groupValues?.get(2)?.toIntOrNull() ?: 0
+            return extA.compareTo(extB)
         }
     }
 }
