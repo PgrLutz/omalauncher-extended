@@ -24,6 +24,7 @@ class TerminalWindows(
         val name: String,
         val agent: Agent?,
         val ownSize: Double?,
+        val userMode: Boolean = false,
     ) {
         var session: TerminalSession? = null
             internal set
@@ -46,8 +47,9 @@ class TerminalWindows(
         name: String,
         agent: Agent?,
         ownSize: Double?,
+        userMode: Boolean = false,
     ): Window =
-        Window("$process-${next++}", command, name, agent, ownSize).also {
+        Window("$process-${next++}", command, name, agent, ownSize, userMode).also {
             open[it.id] = it
             windows += it
         }
@@ -62,7 +64,7 @@ class TerminalWindows(
         cellHeight: Int,
     ): TerminalSession =
         TerminalSession
-            .guest(proot, window.command, cols, rows, cellWidth, cellHeight, onExit = { main.post { end(window) } })
+            .guest(proot, window.command, cols, rows, cellWidth, cellHeight, userMode = window.userMode, onExit = { main.post { end(window) } })
             .also { window.session = it }
 
     private val main = Handler(Looper.getMainLooper())

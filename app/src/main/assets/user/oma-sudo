@@ -1,0 +1,435 @@
+#!/usr/bin/env python3
+import array
+import fcntl
+import json
+import os
+import selectors
+import signal
+import socket
+import struct
+import sys
+import termios
+import tty
+
+ELEVATE_SOCK = "/run/oma-elevate/sock"
+REAL_SUDO = "/usr/bin/sudo"
+ANDROID_SU = "/usr/local/bin/android-su"
+NO_ARG_FLAGS = set("AbEHikKnPsSvVh")
+ARG_FLAGS = set("CDghpprtTuU")
+
+
+def print_usage(stream):
+    stream.write(
+        "usage: sudo -h | -K | -k | -V\n"
+        "usage: sudo [-EHins] [-u user] [-g group] [command [arg ...]]\n"
+    )
+
+
+def parse_args(argv):
+    opts = {
+        "validate": False,
+        "invalidate": False,
+        "preserve_env": False,
+        "preserve_keys": [],
+        "set_home": False,
+        "login": False,
+        "shell": False,
+        "user": "root",
+        "group": None,
+        "help": False,
+        "version": False,
+        "android_su": False,
+    }
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--":
+            return opts, argv[i + 1 :], None
+        if arg == "--oma-android-su":
+            opts["android_su"] = True
+            return opts, argv[i + 1 :], None
+        if not arg.startswith("-") or arg == "-":
+            return opts, argv[i:], None
+        if arg.startswith("--"):
+            key, has_val, val = arg[2:].partition("=")
+            if key in ("validate",):
+                opts["validate"] = True
+            elif key in ("reset-timestamp", "remove-timestamp"):
+                opts["invalidate"] = True
+            elif key in ("non-interactive", "stdin", "background", "askpass", "preserve-groups"):
+                pass
+            elif key == "preserve-env":
+                if has_val:
+                    opts["preserve_keys"].extend([x for x in val.split(",") if x])
+                else:
+                    opts["preserve_env"] = True
+            elif key in ("set-home",):
+                opts["set_home"] = True
+            elif key in ("login",):
+                opts["login"] = True
+            elif key in ("shell",):
+                opts["shell"] = True
+            elif key == "help":
+                opts["help"] = True
+            elif key == "version":
+                opts["version"] = True
+            elif key in ("user", "group"):
+                if not has_val:
+                    i += 1
+                    if i >= len(argv):
+                        return opts, [], f"sudo: option '--{key}' requires an argument"
+                    val = argv[i]
+                opts[key] = val
+            elif key in ("close-from", "chdir", "prompt", "host"):
+                if not has_val:
+                    i += 1
+                    if i >= len(argv):
+                        return opts, [], f"sudo: option '--{key}' requires an argument"
+            else:
+                return opts, [], f"sudo: unrecognized option '{arg}'"
+            i += 1
+            continue
+
+        j = 1
+        while j < len(arg):
+            ch = arg[j]
+            if ch == "v":
+                opts["validate"] = True
+            elif ch in ("k", "K"):
+                opts["invalidate"] = True
+            elif ch == "E":
+                opts["preserve_env"] = True
+            elif ch == "H":
+                opts["set_home"] = True
+            elif ch == "i":
+                opts["login"] = True
+            elif ch == "s":
+                opts["shell"] = True
+            elif ch == "h":
+                opts["help"] = True
+            elif ch == "V":
+                opts["version"] = True
+            elif ch in NO_ARG_FLAGS:
+                pass
+            elif ch in ARG_FLAGS:
+                rest = arg[j + 1 :]
+                if rest:
+                    val = rest
+                else:
+                    i += 1
+                    if i >= len(argv):
+                        return opts, [], f"sudo: option requires an argument -- '{ch}'"
+                    val = argv[i]
+                if ch == "u":
+                    opts["user"] = val
+                elif ch == "g":
+                    opts["group"] = val
+                break
+            else:
+                return opts, [], f"sudo: invalid option -- '{ch}'"
+            j += 1
+        i += 1
+    return opts, [], None
+
+
+def recv_json(sock):
+    hdr = bytearray()
+    while len(hdr) < 4:
+        chunk = sock.recv(4 - len(hdr))
+        if not chunk:
+            return None
+        hdr.extend(chunk)
+    n = struct.unpack("<I", hdr)[0]
+    if n <= 0 or n > 4 * 1024 * 1024:
+        return None
+    body = bytearray()
+    while len(body) < n:
+        chunk = sock.recv(n - len(body))
+        if not chunk:
+            return None
+        body.extend(chunk)
+    return json.loads(body.decode("utf-8"))
+
+
+def query_winsize():
+    try:
+        packed = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\x00" * 8)
+        rows, cols, _, _ = struct.unpack("HHHH", packed)
+        return max(1, rows), max(1, cols)
+    except OSError:
+        return 24, 80
+
+
+def send_frame(sock, tag, payload):
+    data = tag + struct.pack("<I", len(payload)) + payload
+    mv = memoryview(data)
+    off = 0
+    while off < len(mv):
+        try:
+            n = sock.send(mv[off:])
+            off += n
+        except BlockingIOError:
+            sel = selectors.DefaultSelector()
+            sel.register(sock, selectors.EVENT_WRITE)
+            sel.select(0.2)
+            sel.close()
+
+
+def run_via_daemon(opts, cmd_argv):
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.connect(ELEVATE_SOCK)
+    except OSError as e:
+        sock.close()
+        sys.stderr.write(f"sudo: cannot connect to {ELEVATE_SOCK}: {e}\n")
+        return 1
+
+    if opts["validate"] and not cmd_argv and not opts["login"] and not opts["shell"]:
+        payload = json.dumps({"op": "ping"}).encode("utf-8")
+        sock.sendall(struct.pack("<I", len(payload)) + payload)
+        resp = recv_json(sock)
+        sock.close()
+        return 0 if (resp and resp.get("ok")) else 1
+
+    use_tty = (not opts["validate"] or bool(cmd_argv) or opts["login"] or opts["shell"]) and (
+        os.isatty(0) and os.isatty(1) and os.isatty(2)
+    )
+    rows, cols = query_winsize() if use_tty else (24, 80)
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = "/"
+
+    req = {
+        "op": "android-su" if opts["android_su"] else "sudo",
+        "tty": use_tty,
+        "rows": rows,
+        "cols": cols,
+        "user": opts["user"],
+        "group": opts["group"],
+        "login": opts["login"],
+        "shell": opts["shell"],
+        "preserve_env": opts["preserve_env"],
+        "preserve_keys": opts["preserve_keys"],
+        "set_home": opts["set_home"],
+        "cwd": cwd,
+        "env": dict(os.environ),
+        "argv": cmd_argv,
+    }
+    raw_json = json.dumps(req).encode("utf-8")
+    raw_req = struct.pack("<I", len(raw_json)) + raw_json
+
+    if use_tty:
+        sock.sendall(raw_req)
+    else:
+        cmsg = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [0, 1, 2]))]
+        sent = sock.sendmsg([raw_req], cmsg)
+        if sent < len(raw_req):
+            sock.sendall(raw_req[sent:])
+
+    resp = recv_json(sock)
+    if not resp or not resp.get("ok"):
+        err = (resp or {}).get("error") or "sudo: elevation failed"
+        code = int((resp or {}).get("code") or 1)
+        sys.stderr.write(err.rstrip("\n") + "\n")
+        sock.close()
+        return code
+
+    sig_r, sig_w = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+
+    def _on_sig(signum, frame):
+        try:
+            os.write(sig_w, struct.pack("<i", signum))
+        except OSError:
+            pass
+
+    old_handlers = {}
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+        old_handlers[sig] = signal.signal(sig, _on_sig)
+    if use_tty:
+        old_handlers[signal.SIGWINCH] = signal.signal(signal.SIGWINCH, _on_sig)
+
+    old_tcattr = None
+    stdin_was_blocking = True
+    if use_tty:
+        old_tcattr = termios.tcgetattr(0)
+        tty.setraw(0)
+        stdin_was_blocking = os.get_blocking(0)
+        os.set_blocking(0, False)
+
+    sel = selectors.DefaultSelector()
+    os.set_blocking(sock.fileno(), False)
+    sel.register(sock, selectors.EVENT_READ, data="sock")
+    sel.register(sig_r, selectors.EVENT_READ, data="sig")
+    if use_tty:
+        sel.register(0, selectors.EVENT_READ, data="stdin")
+
+    in_buf = bytearray()
+    exit_code = 1
+    done = False
+    try:
+        while not done:
+            for key, _ in sel.select():
+                if key.data == "sig":
+                    while True:
+                        try:
+                            sdata = os.read(sig_r, 64)
+                        except BlockingIOError:
+                            break
+                        if not sdata:
+                            break
+                        for off in range(0, len(sdata) - (len(sdata) % 4), 4):
+                            sig = struct.unpack_from("<i", sdata, off)[0]
+                            if sig == signal.SIGWINCH and use_tty:
+                                r, c = query_winsize()
+                                send_frame(sock, b"W", struct.pack("<HH", r, c))
+                            else:
+                                send_frame(sock, b"S", struct.pack("<i", sig))
+                elif key.data == "stdin":
+                    while True:
+                        try:
+                            chunk = os.read(0, 8192)
+                        except BlockingIOError:
+                            break
+                        except OSError:
+                            chunk = b""
+                        if not chunk:
+                            try:
+                                sel.unregister(0)
+                            except Exception:
+                                pass
+                            break
+                        send_frame(sock, b"D", chunk)
+                elif key.data == "sock":
+                    while True:
+                        try:
+                            chunk = sock.recv(16384)
+                        except BlockingIOError:
+                            break
+                        except OSError:
+                            chunk = b""
+                        if not chunk:
+                            done = True
+                            break
+                        in_buf.extend(chunk)
+                    while len(in_buf) >= 5:
+                        tag = bytes(in_buf[:1])
+                        plen = struct.unpack_from("<I", in_buf, 1)[0]
+                        if len(in_buf) < 5 + plen:
+                            break
+                        payload = bytes(in_buf[5 : 5 + plen])
+                        del in_buf[: 5 + plen]
+                        if tag == b"D" and use_tty:
+                            mv = memoryview(payload)
+                            off = 0
+                            while off < len(mv):
+                                try:
+                                    off += os.write(1, mv[off:])
+                                except BlockingIOError:
+                                    continue
+                                except OSError:
+                                    break
+                        elif tag == b"E" and len(payload) == 4:
+                            exit_code = struct.unpack("<i", payload)[0]
+                            done = True
+                            break
+    finally:
+        if old_tcattr is not None:
+            try:
+                termios.tcsetattr(0, termios.TCSADRAIN, old_tcattr)
+            except termios.error:
+                pass
+            try:
+                os.set_blocking(0, stdin_was_blocking)
+            except OSError:
+                pass
+        for sig, h in old_handlers.items():
+            signal.signal(sig, h)
+        sel.close()
+        os.close(sig_r)
+        os.close(sig_w)
+        sock.close()
+    return exit_code
+
+
+def main():
+    orig_argv = sys.argv[1:]
+    opts, cmd_argv, err = parse_args(orig_argv)
+    if err:
+        sys.stderr.write(err + "\n")
+        print_usage(sys.stderr)
+        return 1
+    if opts["help"]:
+        print_usage(sys.stdout)
+        return 0
+    if opts["version"]:
+        sys.stdout.write("oma-sudo 1.0 (oma-elevated)\n")
+        return 0
+
+    if opts["android_su"]:
+        if os.getuid() == 0:
+            os.execv(ANDROID_SU, [ANDROID_SU, *cmd_argv])
+        if os.path.exists(ELEVATE_SOCK):
+            return run_via_daemon(opts, cmd_argv)
+        sys.stderr.write("android-su: requires root or running oma-elevated daemon\n")
+        return 1
+
+    if os.getuid() == 0:
+        if (opts["validate"] or opts["invalidate"]) and not cmd_argv and not opts["login"] and not opts["shell"]:
+            return 0
+        import grp
+        import pwd
+        import shlex
+        try:
+            pw = pwd.getpwnam(opts["user"])
+        except KeyError:
+            sys.stderr.write(f"sudo: unknown user {opts['user']}\n")
+            return 1
+        target_gid = pw.pw_gid
+        if opts["group"] is not None:
+            try:
+                target_gid = grp.getgrnam(opts["group"]).gr_gid
+            except KeyError:
+                sys.stderr.write(f"sudo: unknown group {opts['group']}\n")
+                return 1
+        shell = pw.pw_shell or "/bin/bash"
+        if not os.path.exists(shell):
+            shell = "/bin/bash"
+        if opts["login"]:
+            exec_argv = [shell, "-l"] if not cmd_argv else [shell, "-l", "-c", shlex.join(cmd_argv)]
+            if os.path.isdir(pw.pw_dir):
+                os.chdir(pw.pw_dir)
+        elif opts["shell"]:
+            exec_argv = [shell] if not cmd_argv else [shell, "-c", shlex.join(cmd_argv)]
+        elif cmd_argv:
+            exec_argv = cmd_argv
+        else:
+            print_usage(sys.stderr)
+            return 1
+        if pw.pw_uid != 0 or target_gid != 0:
+            os.initgroups(pw.pw_name, target_gid)
+            os.setgid(target_gid)
+            os.setuid(pw.pw_uid)
+            os.environ["HOME"] = pw.pw_dir
+            os.environ["USER"] = pw.pw_name
+            os.environ["LOGNAME"] = pw.pw_name
+            os.environ["SHELL"] = shell
+            run_dir = f"/run/user/{pw.pw_uid}"
+            if os.path.isdir(run_dir):
+                os.environ["XDG_RUNTIME_DIR"] = run_dir
+        os.execvp(exec_argv[0], exec_argv)
+
+    if not os.path.exists(ELEVATE_SOCK) and os.path.exists(REAL_SUDO):
+        os.execv(REAL_SUDO, ["sudo", *orig_argv])
+
+    if not cmd_argv and not opts["login"] and not opts["shell"] and not opts["validate"] and not opts["invalidate"]:
+        print_usage(sys.stderr)
+        return 1
+    if opts["invalidate"] and not cmd_argv and not opts["login"] and not opts["shell"]:
+        return 0
+
+    return run_via_daemon(opts, cmd_argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

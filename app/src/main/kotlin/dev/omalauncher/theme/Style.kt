@@ -234,6 +234,7 @@ class Style(
                 "New terminal windows in the launcher's own terminal rather than foot: the phone's keyboard as in any app, the theme and font set directly. foot stays installed, and terminals already open stay as they are.",
             )
         val TERMINAL_SUGGESTIONS = Setting.Flag("terminal.keyboard-suggestions", true,"The terminals' input as a normal text field, so the keyboard can suggest words and clipboard items, glide-type and dictate; false hides these but passes raw keys. Text reaches the terminal a word at a time. Takes effect when the keyboard next opens.")
+        val TERMINAL_USER_MODE = Setting.Flag("terminal.user-mode", false, "Open interactive terminals as the non-root user alarm under KernelSU, with sudo and android-su available; coding agents and explicit commands keep root.")
 
         val KEYBOARD_BUTTON =
             Setting.Flag(
@@ -330,7 +331,7 @@ object StyleFile {
         with(Style) {
             listOf(THEME, BACKGROUND, FONT, APP_TILES, RECENT_APPS, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, PARALLAX, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
                 listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, DRAWER_ICONS, ICON_PACK, ICON_SHAPE, ICON_SIZE, ICON_BACKDROP, ICON_GRAYSCALE, ICON_TINT, ICON_HOME_LABELS, ICON_DRAWER_LABELS, BAR_SEARCH_ACTIONS, BAR_POSITION, BAR_ORDER, BAR_HEIGHT, BAR_WIDTH, RECENTS_SIZE, RECENTS_WIDTH, DRAWER_KEYBOARD, CORNER_SCALE) +
-                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT, SNAPSHOT_BEFORE_UPDATE, SNAPSHOT_KEEP, SNAPSHOT_HOME, AGENT_STATUS, DESKTOP_AUTO_START, DESKTOP_SCALE, DESKTOP_MAX_TASKS)
+                listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, TERMINAL_USER_MODE, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP, TWO_FINGER_UP, TWO_FINGER_DOWN, PINCH_IN, PINCH_OUT, SNAPSHOT_BEFORE_UPDATE, SNAPSHOT_KEEP, SNAPSHOT_HOME, AGENT_STATUS, DESKTOP_AUTO_START, DESKTOP_SCALE, DESKTOP_MAX_TASKS)
         }
 
     private val byKey = ALL.associateBy { it.key }

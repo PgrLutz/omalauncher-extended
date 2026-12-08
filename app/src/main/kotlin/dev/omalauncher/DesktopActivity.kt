@@ -7,6 +7,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import android.view.MotionEvent
 import android.view.PointerIcon as AndroidPointerIcon
 import android.view.Surface
@@ -51,6 +54,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import dev.omalauncher.system.AppLanguage
 import dev.omalauncher.theme.Style
 import dev.omalauncher.ui.BracketAction
+import dev.omalauncher.ui.HardwareShortcutGuard
+import dev.omalauncher.ui.ImagePicker
 import dev.omalauncher.ui.KeyboardSink
 import dev.omalauncher.ui.LauncherStyle
 import dev.omalauncher.ui.LeftToRight
@@ -67,6 +72,17 @@ class DesktopActivity : ComponentActivity() {
     private val runtime get() = (application as App).runtime
     private var surfaceView: DesktopSurfaceView? = null
     private var keyboardSink: KeyboardSink? = null
+    private val imagePicker = ImagePicker(this) { runtime }
+    private val shortcuts =
+        HardwareShortcutGuard(
+            sink = { keyboardSink },
+            onImagePicker = { runtime.keyboard.pickImages() },
+            onAltSpace = { event ->
+                runtime.keyboard.handle(event)
+                true
+            },
+        )
+    private val preImeHandler: (KeyEvent) -> Boolean = shortcuts::handle
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
@@ -195,7 +211,13 @@ class DesktopActivity : ComponentActivity() {
             }
         Box(Modifier.fillMaxSize().pointerHoverIcon(hiddenPointer, overrideDescendants = true)) {
             AndroidView(
-                factory = { KeyboardSink(it, runtime.keyboard).also { v -> sink = v; keyboardSink = v } },
+                factory = {
+                    KeyboardSink(it, runtime.keyboard).also { v ->
+                        v.onPreImeKey = preImeHandler
+                        sink = v
+                        keyboardSink = v
+                    }
+                },
                 modifier = Modifier.size(1.dp),
             )
             AndroidView(
@@ -243,6 +265,8 @@ class DesktopActivity : ComponentActivity() {
         enterImmersive()
         hideSystemPointer()
         applyDisplayRefreshRate(runtime.desktop.activeModeId, runtime.desktop.activeRefreshRate)
+        runtime.keyboard.imagePicker = imagePicker
+        runtime.keyboard.onPreImeKey = preImeHandler
         claimKeyboardFocus()
     }
 
@@ -258,6 +282,9 @@ class DesktopActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         isForeground = false
+        shortcuts.reset()
+        if (runtime.keyboard.onPreImeKey === preImeHandler) runtime.keyboard.onPreImeKey = { false }
+        if (runtime.keyboard.imagePicker === imagePicker) runtime.keyboard.imagePicker = null
         runtime.desktop.unregisterForegroundHost(this)
         runtime.keyboard.releaseHeld()
     }
@@ -283,17 +310,31 @@ class DesktopActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(event)
     }
 
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<KeyboardShortcutGroup>?,
+        menu: Menu?,
+        deviceId: Int,
+    ) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data?.add(
+            KeyboardShortcutGroup(
+                getString(R.string.shortcuts_group_omalauncher),
+                buildList {
+                    add(KeyboardShortcutInfo(getString(R.string.shortcut_toggle_gboard), KeyEvent.KEYCODE_K, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON))
+                    add(KeyboardShortcutInfo(getString(R.string.shortcut_import_image), KeyEvent.KEYCODE_I, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON))
+                    add(KeyboardShortcutInfo(getString(R.string.shortcut_app_menu), KeyEvent.KEYCODE_SPACE, KeyEvent.META_ALT_ON))
+                    add(KeyboardShortcutInfo(getString(R.string.shortcut_terminal), KeyEvent.KEYCODE_ENTER, KeyEvent.META_META_ON))
+                    if (runtime.proot.ksuActive && runtime.style.style[Style.TERMINAL_USER_MODE]) {
+                        add(KeyboardShortcutInfo(getString(R.string.shortcut_root_terminal), KeyEvent.KEYCODE_ENTER, KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON))
+                    }
+                },
+            ),
+        )
+    }
+
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_K &&
-            event.isCtrlPressed &&
-            event.isAltPressed &&
-            !event.isMetaPressed &&
-            event.action == KeyEvent.ACTION_DOWN
-        ) {
-            if (event.repeatCount == 0) keyboardSink?.toggle()
-            return true
-        }
+        if (shortcuts.handle(event)) return true
         val toplevel = runtime.desktop.window
         if (toplevel != null) {
             if (runtime.keyboard.target != null) runtime.keyboard.target = null

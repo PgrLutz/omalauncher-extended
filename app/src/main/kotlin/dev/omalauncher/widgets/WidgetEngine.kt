@@ -1130,10 +1130,33 @@ class WidgetEngine(
 
             It's Arch Linux ARM inside omalauncher: when KernelSU chroot is enabled (`OMALAUNCHER_ROOT=ksu`), commands run
             in a real root chroot (real mounts/namespaces, `/dev/mali0` PanVK GPU, SELinux MCS preservation, and root-native
-            snapshots in Settings > Linux > Snapshots); otherwise it runs under unprivileged proot. You are root already
-            (no sudo needed), and there is no systemd (systemctl, services and timers don't work) and no cron. A server,
+            snapshots in Settings > Linux > Snapshots); otherwise it runs under unprivileged proot. Coding agents (`agy`,
+            `claude`, `codex`, `opencode`) and explicit `command != null` launches always run as `root` (`HOME=/root`),
+            and there is no systemd (`systemctl`, services and timers don't work) and no cron. A server,
             bot or gateway keeps running in the background only while the terminal or window it was started in stays open,
             and nothing starts it again: run it in the foreground there.
+
+            ### Root vs. optional user mode (`terminal.user-mode`)
+
+            - **Default & unrooted PRoot:** Every session runs as `root` (no password or `sudo` needed). Under PRoot,
+              `terminal.user-mode` stays inactive and `/usr/local/bin/sudo` and `/usr/local/bin/oma-term` pass straight
+              through to `/usr/bin/sudo` and `foot`.
+            - **Optional KernelSU user mode:** With `OMALAUNCHER_ROOT=ksu`, enabling `terminal.user-mode = true` in
+              ~/${StyleStore.GUEST_DIR}/${StyleStore.FILE} (or toggling `user mode` in Settings > Linux > KernelSU, which
+              syncs `/run/user/0/terminal-user-mode`) opens plain interactive phone terminals and Sway terminals
+              (`Mod+Return` / `Alt+Return` via `oma-term`) as unprivileged user `alarm` (`uid=961`, `/home/alarm`,
+              groups `wheel`, `aid_inet`, `aid_media_rw`), keeping `Mod+Shift+Return` / `Alt+Shift+Return` for root `foot`.
+              `uid=961` avoids Android's `uid=1000` (`AID_SYSTEM`).
+            - **How `sudo` and `android-su` elevate on Android `nosuid`:** Because `/data` is mounted `nosuid`, `/usr/bin/sudo`
+              cannot elevate from non-root `alarm`. Instead, `/usr/local/lib/oma-user/oma-elevated` listens on
+              `/run/oma-elevate/sock` (`0660 root:wheel`, `SO_PEERCRED` restricted to `0`, `alarm`, `builder`) and
+              provides passwordless interactive PTY relay (with `SIGWINCH` resize) and piped `SCM_RIGHTS` execution.
+              `/usr/local/bin/sudo` is a thin POSIX wrapper routing KernelSU callers through `/usr/local/lib/oma-user/oma-sudo`
+              (and PRoot callers straight to `/usr/bin/sudo`, avoiding `/usr/bin/sudo`'s uid-10611 `/etc/sudoers` error under KSU),
+              and `android-su` routes non-root callers through the same daemon. `yay` as `alarm` calls `pacman` cleanly through it.
+            - **Isolation:** Narrow POSIX ACLs (`setfacl`) grant `alarm` access only to foot/theme/omarchy shell configs and
+              `/run/user/0/{wayland-*,pipewire-*,pulse/native,bus,sway-ipc.*.sock}` (symlinked into `/run/user/961`);
+              `/root/.ssh`, `/root/.gemini`, `/run/user/0/ime.sock`, and launcher MCP/phone sockets stay `root`-only.
 
             Install packages with pacman or yay, command-line tools with mise. A Chromium that a tool downloads
             (Playwright, an agent's browser) needs --no-sandbox, as you are root, and its libraries from pacman: nss
@@ -1204,7 +1227,12 @@ class WidgetEngine(
             `omalauncher forcestop <pkg>` stops an app, `omalauncher freeze <pkg>` / `omalauncher unfreeze <pkg>`
             disable or re-enable apps, and `omalauncher toggle <wifi|bluetooth|data|airplane|saver|nfc> [on|off]`
             switches phone radios and modes directly. `omalauncher desktop [start|stop|status|scale <val>]`
-            controls the external HDMI Omarchy desktop (synced to the active theme).
+            controls the external HDMI Omarchy desktop (synced to the active theme). Inside desktop and Linux windows,
+            `Ctrl+Alt+K` attaches/detaches Gboard quietly so hardware shortcuts (`Alt+V` clipboard, `Alt+T` translate,
+            `Alt+.` emoji) and dictation work over native `zwp_text_input_v3` / `/run/user/0/ime.sock` without popping a
+            full soft keyboard; `Ctrl+Alt+I` opens the Android image picker directly; `Alt+Space` opens Spotlight or the
+            desktop launcher menu; and `omarchy-desktop-bridge` syncs Android ↔ Sway clipboards (`zwlr_data_control_manager_v1`)
+            and Wayland IME (`zwp_input_method_v2` + `zwp_virtual_keyboard_v1`).
             Never run `pm install -r` or `omalauncher forcestop` directly on `dev.omalauncher` from inside a launcher
             terminal (it kills the launcher and terminal mid-command); update via Settings > System updates or a detached
             `nohup` host shell.

@@ -1,0 +1,240 @@
+#!/bin/sh
+set -u
+
+mode_flag=""
+want_shell=0
+ensure_only=0
+parsing=1
+
+argc=$#
+i=0
+while [ "$i" -lt "$argc" ]; do
+  i=$((i + 1))
+  arg=$1
+  shift
+  if [ "$parsing" = "1" ]; then
+    case "$arg" in
+      --)
+        parsing=0
+        set -- "$@" "--"
+        continue
+        ;;
+      --user)
+        mode_flag="user"
+        continue
+        ;;
+      --root)
+        mode_flag="root"
+        continue
+        ;;
+      --shell)
+        want_shell=1
+        continue
+        ;;
+      --ensure-user)
+        ensure_only=1
+        mode_flag="user"
+        continue
+        ;;
+    esac
+  fi
+  set -- "$@" "$arg"
+done
+
+is_ksu=0
+if [ "${OMALAUNCHER_ROOT:-}" = "ksu" ] || [ -x /proc/1/root/system/bin/sh ]; then
+  is_ksu=1
+fi
+
+want_user=0
+if [ "$mode_flag" = "user" ]; then
+  want_user=1
+elif [ "$mode_flag" = "root" ]; then
+  want_user=0
+elif [ "$(cat /run/user/0/terminal-user-mode 2>/dev/null || echo 0)" = "1" ]; then
+  want_user=1
+fi
+
+if [ "$is_ksu" != "1" ] || [ "$want_user" != "1" ] || [ "$(id -u)" != "0" ]; then
+  if [ "$ensure_only" = "1" ]; then
+    exit 0
+  fi
+  if [ "$want_shell" = "1" ]; then
+    exec /bin/bash -l
+  fi
+  exec foot "$@"
+fi
+
+ALARM_UID=961
+ALARM_GID=961
+ALARM_HOME=/home/alarm
+ALARM_RUN="/run/user/$ALARM_UID"
+
+ensure_alarm_user() {
+  if getent group alarm >/dev/null 2>&1; then
+    cur_gid="$(getent group alarm | cut -d: -f3)"
+    if [ "$cur_gid" != "$ALARM_GID" ]; then
+      groupmod -g "$ALARM_GID" alarm 2>/dev/null || true
+    fi
+  else
+    groupadd -g "$ALARM_GID" alarm
+  fi
+
+  sup_groups="wheel"
+  getent group aid_inet >/dev/null 2>&1 && sup_groups="$sup_groups,aid_inet"
+  getent group aid_media_rw >/dev/null 2>&1 && sup_groups="$sup_groups,aid_media_rw"
+
+  if id -u alarm >/dev/null 2>&1; then
+    cur_uid="$(id -u alarm)"
+    if [ "$cur_uid" != "$ALARM_UID" ]; then
+      if [ -d "$ALARM_HOME" ]; then
+        usermod -u "$ALARM_UID" -g "$ALARM_GID" -G "$sup_groups" -d "$ALARM_HOME" -s /bin/bash alarm
+      else
+        usermod -u "$ALARM_UID" -g "$ALARM_GID" -G "$sup_groups" -d "$ALARM_HOME" -m -s /bin/bash alarm
+      fi
+      find /tmp /run/user -maxdepth 2 -user "$cur_uid" -exec chown -h "$ALARM_UID:$ALARM_GID" {} + 2>/dev/null || true
+    else
+      usermod -g "$ALARM_GID" -G "$sup_groups" -d "$ALARM_HOME" -s /bin/bash alarm 2>/dev/null || true
+    fi
+  else
+    useradd -u "$ALARM_UID" -g "$ALARM_GID" -G "$sup_groups" -m -d "$ALARM_HOME" -s /bin/bash alarm
+  fi
+
+  mkdir -p "$ALARM_HOME/.config/foot" "$ALARM_HOME/.cache" "$ALARM_HOME/.local/state" "$ALARM_HOME/.local/share"
+  if [ -d /root/.local/state/omarchy ] && [ ! -e "$ALARM_HOME/.local/state/omarchy" ]; then
+    ln -sfn /root/.local/state/omarchy "$ALARM_HOME/.local/state/omarchy"
+  fi
+  if [ -d /root/.local/state/omalauncher ] && [ ! -e "$ALARM_HOME/.local/state/omalauncher" ]; then
+    ln -sfn /root/.local/state/omalauncher "$ALARM_HOME/.local/state/omalauncher"
+  fi
+  if [ -f /root/.config/foot/foot.ini ] && [ ! -e "$ALARM_HOME/.config/foot/foot.ini" ]; then
+    ln -sfn /root/.config/foot/foot.ini "$ALARM_HOME/.config/foot/foot.ini"
+  fi
+  if [ ! -f "$ALARM_HOME/.bash_profile" ]; then
+    printf '%s\n' '[ -f ~/.bashrc ] && . ~/.bashrc' > "$ALARM_HOME/.bash_profile"
+  fi
+  if [ ! -f "$ALARM_HOME/.omarchy-user-bashrc" ] || [ ! -f "$ALARM_HOME/.bashrc" ]; then
+    cat > "$ALARM_HOME/.bashrc" <<'EOF'
+export OMARCHY_PATH=/root/.local/share/omarchy
+export EDITOR="${EDITOR:-omarchy-edit}"
+export VISUAL="${VISUAL:-omarchy-edit}"
+if [ -r /root/.config/starship.toml ]; then
+  export STARSHIP_CONFIG=/root/.config/starship.toml
+fi
+case $- in
+  *i*)
+    if [ -r "$OMARCHY_PATH/default/bash/rc" ]; then
+      . "$OMARCHY_PATH/default/bash/rc"
+    elif [ -r /usr/share/omarchy/default/bash/rc ]; then
+      . /usr/share/omarchy/default/bash/rc
+    fi
+    if command -v starship >/dev/null 2>&1 && [ -z "${STARSHIP_SHELL:-}" ]; then
+      eval "$(starship init bash)"
+    fi
+    ;;
+esac
+EOF
+    touch "$ALARM_HOME/.omarchy-user-bashrc"
+  fi
+  chown -R "$ALARM_UID:$ALARM_GID" "$ALARM_HOME"
+}
+
+grant_user_acls() {
+  chmod 1777 /tmp /dev/shm 2>/dev/null || true
+  if ! command -v setfacl >/dev/null 2>&1; then
+    return 0
+  fi
+
+  for d in /root /root/.config /root/.local /root/.local/share /root/.local/state /root/.local/state/omarchy /root/.local/state/omarchy/current /run/user /run/user/0; do
+    [ -e "$d" ] && setfacl -m "u:${ALARM_UID}:x" "$d" 2>/dev/null || true
+  done
+
+  for p in /root/.config/foot /root/.config/starship.toml /root/.local/state/omarchy/current/theme /root/.local/state/omalauncher /root/.local/share/omarchy/default; do
+    if [ -e "$p" ]; then
+      setfacl -R -m "u:${ALARM_UID}:rX" "$p" 2>/dev/null || true
+      [ -d "$p" ] && setfacl -d -m "u:${ALARM_UID}:rX" "$p" 2>/dev/null || true
+    fi
+  done
+
+  if [ -d /run/user/0/pulse ]; then
+    setfacl -m "u:${ALARM_UID}:x" /run/user/0/pulse 2>/dev/null || true
+    [ -S /run/user/0/pulse/native ] && setfacl -m "u:${ALARM_UID}:rw" /run/user/0/pulse/native 2>/dev/null || true
+  fi
+
+  for s in /run/user/0/wayland-* /run/user/0/pipewire-* /run/user/0/bus /run/user/0/sway-ipc.*.sock; do
+    case "$s" in
+      *.lock) continue ;;
+    esac
+    [ -S "$s" ] && setfacl -m "u:${ALARM_UID}:rw" "$s" 2>/dev/null || true
+  done
+}
+
+prepare_runtime_dir() {
+  mkdir -p "$ALARM_RUN"
+  chown "$ALARM_UID:$ALARM_GID" "$ALARM_RUN"
+  chmod 700 "$ALARM_RUN"
+
+  for s in /run/user/0/wayland-* /run/user/0/pipewire-* /run/user/0/bus /run/user/0/sway-ipc.*.sock; do
+    case "$s" in
+      *.lock) continue ;;
+    esac
+    [ -S "$s" ] && ln -sfn "$s" "$ALARM_RUN/$(basename "$s")"
+  done
+
+  if [ -d /run/user/0/pulse ]; then
+    mkdir -p "$ALARM_RUN/pulse"
+    chown "$ALARM_UID:$ALARM_GID" "$ALARM_RUN/pulse"
+    chmod 700 "$ALARM_RUN/pulse"
+    [ -S /run/user/0/pulse/native ] && ln -sfn /run/user/0/pulse/native "$ALARM_RUN/pulse/native"
+  fi
+}
+
+ensure_elevated_daemon() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  if [ -S /run/oma-elevate/sock ] && python3 -B -c '
+import socket, struct, json
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(0.5)
+s.connect("/run/oma-elevate/sock")
+p = json.dumps({"op": "ping"}).encode()
+s.sendall(struct.pack("<I", len(p)) + p)
+n = struct.unpack("<I", s.recv(4))[0]
+assert json.loads(s.recv(n).decode()).get("ok")
+s.close()
+' >/dev/null 2>&1; then
+    return 0
+  fi
+
+  if [ -x /usr/local/lib/oma-user/oma-elevated ]; then
+    /usr/local/lib/oma-user/oma-elevated --daemon || true
+  fi
+}
+
+ensure_alarm_user
+grant_user_acls
+prepare_runtime_dir
+ensure_elevated_daemon
+
+if [ "$ensure_only" = "1" ]; then
+  exit 0
+fi
+
+groups_csv="$ALARM_GID,$(getent group wheel | cut -d: -f3)"
+inet_gid="$(getent group aid_inet 2>/dev/null | cut -d: -f3 || true)"
+media_gid="$(getent group aid_media_rw 2>/dev/null | cut -d: -f3 || true)"
+[ -n "$inet_gid" ] && groups_csv="$groups_csv,$inet_gid"
+[ -n "$media_gid" ] && groups_csv="$groups_csv,$media_gid"
+
+export HOME="$ALARM_HOME"
+export USER=alarm
+export LOGNAME=alarm
+export SHELL=/bin/bash
+export XDG_RUNTIME_DIR="$ALARM_RUN"
+
+cd "$ALARM_HOME" 2>/dev/null || true
+
+if [ "$want_shell" = "1" ]; then
+  exec setpriv --reuid="$ALARM_UID" --regid="$ALARM_GID" --groups="$groups_csv" -- /bin/bash -l
+fi
+
+exec setpriv --reuid="$ALARM_UID" --regid="$ALARM_GID" --groups="$groups_csv" -- foot "$@"

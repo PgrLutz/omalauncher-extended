@@ -199,6 +199,15 @@
     <string name="linux_desktop_open_desktop">desktop</string>
     <string name="linux_desktop_open_terminal">terminal</string>
     <string name="linux_desktop_open_apps">apps</string>
+    <string name="linux_user_mode_on">user mode: on</string>
+    <string name="linux_user_mode_off">user mode: off</string>
+    <string name="shortcuts_group_omalauncher">Omalauncher</string>
+    <string name="shortcut_spotlight">Spotlight search</string>
+    <string name="shortcut_toggle_gboard">Toggle Gboard IME</string>
+    <string name="shortcut_import_image">Import image</string>
+    <string name="shortcut_app_menu">App launcher (Sway)</string>
+    <string name="shortcut_terminal">Terminal</string>
+    <string name="shortcut_root_terminal">Root terminal</string>
     <string name="attribution_location">widget weather and location</string>
     <string name="attribution_wifi">widget Wi-Fi status</string>
     <string name="linux_session_title">session</string>

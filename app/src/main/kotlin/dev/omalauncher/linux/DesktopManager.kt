@@ -420,6 +420,7 @@ class DesktopManager(
         lastError = null
         if (launchWindow) launchActivity(targetId)
         thread(name = "omarchy-desktop", isDaemon = true) {
+            runCatching { syncUserMode(style.style[Style.TERMINAL_USER_MODE]) }
             runCatching { ensureThemeRendered() }
             runCatching { writeSwayOutputConfig(swayScale) }
             val tail = ArrayDeque<String>()
@@ -464,7 +465,7 @@ class DesktopManager(
         if ((wasRunning || w != null) && isLinuxRunning()) {
             scope.launch(Dispatchers.IO) {
                 runCatching {
-                    proot.run("for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" exit 2>/dev/null; done; pkill -x waybar 2>/dev/null; pkill -x mako 2>/dev/null; pkill -x sway 2>/dev/null; pkill -x awww-daemon 2>/dev/null; true")
+                    proot.run("for s in /run/user/0/sway-ipc.*.sock; do [ -S \"\$s\" ] && swaymsg -s \"\$s\" exit 2>/dev/null; done; pkill -f omarchy-desktop-bridge 2>/dev/null; pkill -x waybar 2>/dev/null; pkill -x mako 2>/dev/null; pkill -x sway 2>/dev/null; pkill -x awww-daemon 2>/dev/null; true")
                 }
             }
         }
@@ -727,9 +728,23 @@ class DesktopManager(
         )
     }
 
+    fun syncUserMode(enabled: Boolean) {
+        val active = enabled && proot.ksuActive
+        runCatching {
+            proot.runtimeDir.mkdirs()
+            File(proot.runtimeDir, "terminal-user-mode").writeText(if (active) "1\n" else "0\n")
+        }
+        if (active && isLinuxRunning()) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { proot.run("/usr/local/bin/oma-term --ensure-user >/dev/null 2>&1 || true") }
+            }
+        }
+    }
+
     fun managed(): List<Managed> =
         listOf(
             Managed.text(File(proot.rootfs, "usr/local/bin/omarchy-desktop"), Policy.Owned, executable = true) { LAUNCHER_SCRIPT },
+            Managed.asset(context, "desktop/omarchy-desktop-bridge", File(proot.rootfs, "usr/local/bin/omarchy-desktop-bridge"), Policy.Owned, executable = true),
             Managed.text(File(proot.home, ".config/omarchy-desktop/sway.conf"), Policy.Seeded) { SWAY_CONF },
             Managed.text(File(proot.home, ".config/omarchy-desktop/waybar.jsonc"), Policy.Seeded) { WAYBAR_CONFIG },
         )
@@ -749,6 +764,7 @@ class DesktopManager(
                 "mako",
                 "awww",
                 "wl-clipboard",
+                "python",
                 "xorg-xwayland",
                 "ttf-jetbrains-mono-nerd",
             )
@@ -840,7 +856,8 @@ class DesktopManager(
             """
             set ${'$'}mod Mod4
             set ${'$'}alt Mod1
-            set ${'$'}term foot
+            set ${'$'}term oma-term
+            set ${'$'}root_term foot
             set ${'$'}menu fuzzel --config /root/.local/state/omarchy/current/theme/fuzzel.ini
             set ${'$'}browser sh -c 'if command -v oma-chromium >/dev/null 2>&1; then exec oma-chromium; elif command -v oma-firefox >/dev/null 2>&1; then exec oma-firefox; elif command -v chromium >/dev/null 2>&1; then exec chromium --no-sandbox --ozone-platform=wayland; elif command -v firefox >/dev/null 2>&1; then exec firefox; elif command -v falkon >/dev/null 2>&1; then exec falkon; elif command -v epiphany >/dev/null 2>&1; then exec epiphany; elif command -v qutebrowser >/dev/null 2>&1; then exec qutebrowser; elif command -v netsurf >/dev/null 2>&1; then exec netsurf; else exec xdg-open https://; fi'
 
@@ -860,9 +877,12 @@ class DesktopManager(
             exec_always sh -c 'bg=/root/.local/state/omarchy/current/background; if [ -f "${'$'}bg" ] && command -v awww-daemon >/dev/null 2>&1; then mkdir -p /root/.cache/awww; pgrep -x awww-daemon >/dev/null || awww-daemon >/dev/null 2>&1 & sleep 0.3; awww img "${'$'}bg" --transition-type fade --transition-duration 0.4 >/dev/null 2>&1; fi'
             exec_always sh -c 'pkill -x waybar 2>/dev/null; sleep 0.1; waybar -c /root/.config/omarchy-desktop/waybar.jsonc -s /root/.local/state/omarchy/current/theme/waybar.css &'
             exec_always sh -c 'pkill -x mako 2>/dev/null; mako -c /root/.local/state/omarchy/current/theme/mako.ini &'
+            exec_always sh -c 'command -v python3 >/dev/null 2>&1 && omarchy-desktop-bridge >/dev/null 2>&1 &'
 
             bindsym ${'$'}mod+Return exec ${'$'}term
             bindsym ${'$'}alt+Return exec ${'$'}term
+            bindsym ${'$'}mod+Shift+Return exec ${'$'}root_term
+            bindsym ${'$'}alt+Shift+Return exec ${'$'}root_term
             bindsym ${'$'}mod+space exec ${'$'}menu
             bindsym ${'$'}alt+space exec ${'$'}menu
             bindsym ${'$'}mod+d exec ${'$'}menu
@@ -878,7 +898,6 @@ class DesktopManager(
             bindsym ${'$'}mod+f fullscreen toggle
             bindsym ${'$'}alt+f fullscreen toggle
             bindsym ${'$'}mod+v floating toggle
-            bindsym ${'$'}alt+v floating toggle
             bindsym ${'$'}mod+s layout toggle split
             bindsym ${'$'}alt+s layout toggle split
             bindsym ${'$'}mod+Shift+r reload

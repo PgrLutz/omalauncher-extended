@@ -29,6 +29,7 @@ import dev.omalauncher.linux.FILES_COMMAND
 import dev.omalauncher.linux.TERMINAL_COMMAND
 import dev.omalauncher.linux.VOICE_COMMAND
 import dev.omalauncher.linux.Gpu
+import dev.omalauncher.linux.ImeBridge
 import dev.omalauncher.linux.LinuxApp
 import dev.omalauncher.linux.LinuxDns
 import dev.omalauncher.linux.LinuxState
@@ -123,6 +124,7 @@ class Runtime(
     private val sessionBus = SessionBus(proot)
     private val mcpBridge by lazy { dev.omalauncher.mcp.McpBridge(context, proot, this) }
     private val openBridge = OpenBridge(context, proot, onOpenFiles = ::openFiles, onOpenVoice = ::openVoice, onEdit = ::edit, onMcp = { mcpBridge.accept(it) })
+    private val imeBridge = ImeBridge(proot)
     val agents = AgentStore(proot, text = { id, arg -> context.getString(id, arg) }, onChanged = ::syncGuest)
     val pacman = Pacman(context, proot)
     val widgets = WidgetEngine(context, proot, this)
@@ -285,6 +287,11 @@ class Runtime(
         scope.launch {
             snapshotFlow { style.style[Style.DESKTOP_SCALE] }.drop(1).collect { desktop.onStyleChanged() }
         }
+        scope.launch {
+            snapshotFlow { style.style[Style.TERMINAL_USER_MODE] }.drop(1).collect { desktop.syncUserMode(it) }
+        }
+        keyboard.imeBridge = imeBridge
+        keyboard.isDesktopFocused = { desktop.window != null && wm.focused === desktop.window }
         androidApps.iconsFirst = {
             usage.recent.take(20).filter { it.startsWith("a:") }.mapTo(HashSet()) { it.substringAfter(':') } + widgets.shortcuts.items.mapNotNull(::androidKeyOf)
         }
@@ -565,6 +572,7 @@ class Runtime(
                 server.start()
                 proot.procShim.start()
                 openBridge.start()
+                imeBridge.start()
                 phoneBridge.start()
                 dns.start()
             }
@@ -577,6 +585,7 @@ class Runtime(
         themes.renderGuest()
         withContext(Dispatchers.IO) {
             provisioner.sync()
+            desktop.syncUserMode(style.style[Style.TERMINAL_USER_MODE])
             mcpBridge.registerAgents()
             audio.start()
             sessionBus.start()
@@ -747,9 +756,10 @@ class Runtime(
             openSettings(SettingsPage.Linux)
             return
         }
+        val runs = agent ?: AGENTS.firstOrNull { it.name == name }
+        val userMode = command == null && runs == null && style.style[Style.TERMINAL_USER_MODE] && proot.ksuActive
         if (builtInTerminal) {
-            val runs = agent ?: AGENTS.firstOrNull { it.name == name }
-            val window = terminalWindows.add(command, name, runs, terminalFont.sizeOf(command))
+            val window = terminalWindows.add(command, name, runs, terminalFont.sizeOf(command), userMode)
             openWindowTask(name, runs, "omarchy://${TerminalWindows.HOST}/${window.id}", displayId)
             return
         }
@@ -759,7 +769,13 @@ class Runtime(
         launchedNames[appId] = name
         if (agent != null) launchedAgents[appId] = agent
         val args = command?.let { " -e bash -c " + shellQuote(it) }.orEmpty()
-        launch("foot --app-id=$appId${terminalFont.optionFor(appId, command)}$args")
+        val cmd =
+            if (userMode) {
+                "oma-term --user --app-id=$appId${terminalFont.optionFor(appId, command)}"
+            } else {
+                "foot --app-id=$appId${terminalFont.optionFor(appId, command)}$args"
+            }
+        launch(cmd)
     }
 
     private val builtInTerminal get() = style.style[Style.TERMINAL_BUILT_IN] && TerminalLibrary.available

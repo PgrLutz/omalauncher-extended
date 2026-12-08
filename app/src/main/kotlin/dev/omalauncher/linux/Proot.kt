@@ -213,6 +213,10 @@ class Proot(
         listOf(
             Managed.asset(context, "bwrap-shim.sh", File(rootfs, "usr/local/bin/bwrap"), Policy.Owned, executable = true),
             Managed.asset(context, "android-su.sh", File(rootfs, "usr/local/bin/android-su"), Policy.Owned, executable = true),
+            Managed.asset(context, "user/oma-elevated", File(rootfs, "usr/local/lib/oma-user/oma-elevated"), Policy.Owned, executable = true),
+            Managed.asset(context, "user/oma-sudo", File(rootfs, "usr/local/lib/oma-user/oma-sudo"), Policy.Owned, executable = true),
+            Managed.asset(context, "user/oma-term", File(rootfs, "usr/local/bin/oma-term"), Policy.Owned, executable = true),
+            Managed.asset(context, "user/sudo", File(rootfs, "usr/local/bin/sudo"), Policy.Owned, executable = true),
         ) +
             if (fastLaneSource.isFile) listOf(Managed(fastLane, Policy.Owned) { fastLaneSource.readBytes() }) else emptyList()
 

@@ -1,0 +1,1030 @@
+#!/usr/bin/env python3
+import collections
+import hashlib
+import heapq
+import json
+import os
+import selectors
+import signal
+import socket
+import struct
+import sys
+import tempfile
+import time
+
+TEXT_MIMES = ("text/plain;charset=utf-8", "UTF8_STRING", "text/plain")
+MAX_CLIP_BYTES = 256 * 1024
+EV_BACKSPACE = 14
+EV_LEFTCTRL = 29
+EV_LEFTSHIFT = 42
+EV_V = 47
+EV_INSERT = 110
+MOD_SHIFT = 1
+MOD_CTRL = 4
+
+MINIMAL_KEYMAP = (
+    b'xkb_keymap {\n'
+    b'xkb_keycodes "minimal" {\n'
+    b'  minimum = 8;\n'
+    b'  maximum = 255;\n'
+    b'  <BKSP> = 22;\n'
+    b'  <LCTL> = 37;\n'
+    b'  <LFSH> = 50;\n'
+    b'  <AB04> = 55;\n'
+    b'  <INS>  = 118;\n'
+    b'};\n'
+    b'xkb_types "minimal" {\n'
+    b'  virtual_modifiers NumLock;\n'
+    b'  type "ONE_LEVEL" {\n'
+    b'    modifiers = none;\n'
+    b'    level_name[Level1] = "Any";\n'
+    b'  };\n'
+    b'  type "ALPHABETIC" {\n'
+    b'    modifiers = Shift;\n'
+    b'    map[Shift] = Level2;\n'
+    b'    level_name[Level1] = "Base";\n'
+    b'    level_name[Level2] = "Caps";\n'
+    b'  };\n'
+    b'};\n'
+    b'xkb_compatibility "minimal" {\n'
+    b'  interpret Any+AnyOf(all) { action = SetMods(modifiers=modMapMods); };\n'
+    b'};\n'
+    b'xkb_symbols "minimal" {\n'
+    b'  key <BKSP> { [ BackSpace ] };\n'
+    b'  key <LCTL> { [ Control_L ] };\n'
+    b'  key <LFSH> { [ Shift_L ] };\n'
+    b'  key <AB04> { [ v, V ] };\n'
+    b'  key <INS>  { [ Insert ] };\n'
+    b'  modifier_map Shift { <LFSH> };\n'
+    b'  modifier_map Control { <LCTL> };\n'
+    b'};\n'
+    b'};\n\x00'
+)
+
+
+def wl_pack_str(text):
+    if text is None:
+        return struct.pack("<I", 0)
+    raw = text.encode("utf-8") + b"\x00"
+    pad = (4 - (len(raw) % 4)) % 4
+    return struct.pack("<I", len(raw)) + raw + (b"\x00" * pad)
+
+
+def wl_unpack_str(payload, offset):
+    length = struct.unpack_from("<I", payload, offset)[0]
+    offset += 4
+    if length == 0:
+        return None, offset
+    raw = payload[offset : offset + length - 1]
+    padded = (length + 3) & ~3
+    return raw.decode("utf-8", "replace"), offset + padded
+
+
+def wayland_socket_path(runtime_dir, display):
+    if not display:
+        return None
+    if os.path.isabs(display):
+        return display
+    return os.path.join(runtime_dir, display)
+
+
+class WaylandClient:
+    def __init__(self, name, sock_path):
+        self.name = name
+        self.sock_path = sock_path
+        self.sock = None
+        self.in_buf = bytearray()
+        self.in_fds = collections.deque()
+        self.out_queue = collections.deque()
+        self.next_id = 2
+        self.free_ids = collections.deque()
+        self.objects = {1: "wl_display"}
+        self.globals = {}
+        self.handlers = {}
+        self.dead = True
+
+    def connect(self):
+        self.close()
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.setblocking(False)
+        try:
+            s.connect(self.sock_path)
+        except BlockingIOError:
+            pass
+        except OSError:
+            s.close()
+            return False
+        self.sock = s
+        self.dead = False
+        self.in_buf.clear()
+        self.out_queue.clear()
+        self.next_id = 2
+        self.free_ids.clear()
+        self.objects = {1: "wl_display"}
+        self.globals.clear()
+        self.handlers.clear()
+        return True
+
+    def close(self):
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+        while self.in_fds:
+            fd = self.in_fds.popleft()
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        for _, fds in self.out_queue:
+            for fd in fds:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        self.out_queue.clear()
+        self.dead = True
+
+    def alloc_id(self, iface):
+        if self.free_ids:
+            oid = self.free_ids.popleft()
+        else:
+            oid = self.next_id
+            self.next_id += 1
+        self.objects[oid] = iface
+        return oid
+
+    def send_msg(self, oid, opcode, payload=b"", fds=()):
+        if self.dead:
+            for fd in fds:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            return
+        header = struct.pack("<II", oid, ((8 + len(payload)) << 16) | opcode)
+        self.out_queue.append((header + payload, list(fds)))
+
+    def flush(self):
+        if self.dead or self.sock is None:
+            return
+        while self.out_queue:
+            data, fds = self.out_queue[0]
+            try:
+                if fds:
+                    cmsg = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, struct.pack(f"<{len(fds)}i", *fds))]
+                    sent = self.sock.sendmsg([data], cmsg)
+                    for fd in fds:
+                        try:
+                            os.close(fd)
+                        except OSError:
+                            pass
+                    fds.clear()
+                else:
+                    sent = self.sock.send(data)
+            except BlockingIOError:
+                break
+            except OSError:
+                self.dead = True
+                return
+            if sent < len(data):
+                self.out_queue[0] = (data[sent:], [])
+                break
+            self.out_queue.popleft()
+
+    def read_events(self):
+        if self.dead or self.sock is None:
+            return
+        cmsg_space = socket.CMSG_SPACE(16 * 4)
+        cmsg_flag = getattr(socket, "MSG_CMSG_CLOEXEC", 0)
+        while True:
+            try:
+                data, ancdata, flags, _ = self.sock.recvmsg(8192, cmsg_space, cmsg_flag)
+            except BlockingIOError:
+                break
+            except OSError:
+                self.dead = True
+                return
+            for cmsg_level, cmsg_type, cmsg_data in ancdata:
+                if cmsg_level == socket.SOL_SOCKET and cmsg_type == socket.SCM_RIGHTS:
+                    count = len(cmsg_data) // 4
+                    self.in_fds.extend(struct.unpack(f"<{count}i", cmsg_data[: count * 4]))
+            if not data:
+                self.dead = True
+                return
+            self.in_buf.extend(data)
+        self._dispatch()
+
+    def _dispatch(self):
+        while len(self.in_buf) >= 8:
+            oid, word = struct.unpack_from("<II", self.in_buf, 0)
+            size = word >> 16
+            opcode = word & 0xFFFF
+            if size < 8 or size > 65536:
+                self.dead = True
+                return
+            if len(self.in_buf) < size:
+                break
+            payload = bytes(self.in_buf[8:size])
+            del self.in_buf[:size]
+            iface = self.objects.get(oid)
+            if oid == 1:
+                if opcode == 0 and len(payload) >= 12:
+                    err_oid, code = struct.unpack_from("<II", payload, 0)
+                    msg, _ = wl_unpack_str(payload, 8)
+                    sys.stderr.write(f"omarchy-desktop-bridge({self.name}): wl_display error obj={err_oid} code={code}: {msg}\n")
+                    sys.stderr.flush()
+                    self.dead = True
+                    return
+                elif opcode == 1 and len(payload) >= 4:
+                    del_id = struct.unpack_from("<I", payload, 0)[0]
+                    self.objects.pop(del_id, None)
+                    self.handlers.pop(del_id, None)
+                    if del_id < 0xFF000000:
+                        self.free_ids.append(del_id)
+                continue
+            handler = self.handlers.get(oid)
+            if handler is not None:
+                handler(oid, opcode, payload)
+            elif iface == "zwlr_data_control_source_v1" and opcode == 0:
+                if self.in_fds:
+                    try:
+                        os.close(self.in_fds.popleft())
+                    except OSError:
+                        pass
+
+
+class ClipboardEndpoint:
+    def __init__(self, loop, name, sock_path, peer_fn):
+        self.loop = loop
+        self.name = name
+        self.client = WaylandClient(name, sock_path)
+        self.peer_fn = peer_fn
+        self.registry_id = 0
+        self.seat_id = 0
+        self.dcm_id = 0
+        self.dcm_ver = 1
+        self.dc_dev_id = 0
+        self.offers = {}
+        self.sources = {}
+        self.owned_source_id = 0
+        self.owned_digest = None
+        self.last_seen_digest = None
+        self.cached_text_bytes = None
+        self.sync_cb_id = 0
+        self.synced = False
+        self.next_reconnect = 0.0
+        self.on_synced_extra = None
+
+    def connect(self):
+        if not os.path.exists(self.client.sock_path):
+            return False
+        if not self.client.connect():
+            return False
+        self.registry_id = self.client.alloc_id("wl_registry")
+        self.client.handlers[self.registry_id] = self._on_registry
+        self.client.send_msg(1, 1, struct.pack("<I", self.registry_id))
+        self.sync_cb_id = self.client.alloc_id("wl_callback")
+        self.client.handlers[self.sync_cb_id] = self._on_init_sync
+        self.client.send_msg(1, 0, struct.pack("<I", self.sync_cb_id))
+        self.offers.clear()
+        self.sources.clear()
+        self.owned_source_id = 0
+        self.synced = False
+        self.loop.register_wayland(self.client)
+        return True
+
+    def disconnect(self):
+        self.loop.cancel_ep_readers(self)
+        self.loop.unregister_wayland(self.client)
+        self.client.close()
+        self.offers.clear()
+        self.sources.clear()
+        self.owned_source_id = 0
+        self.dc_dev_id = 0
+        self.seat_id = 0
+        self.dcm_id = 0
+        self.synced = False
+
+    def _on_registry(self, oid, opcode, payload):
+        if opcode == 0:
+            name = struct.unpack_from("<I", payload, 0)[0]
+            iface, off = wl_unpack_str(payload, 4)
+            ver = struct.unpack_from("<I", payload, off)[0]
+            self.client.globals[iface] = (name, ver)
+            if iface == "wl_seat" and self.seat_id == 0:
+                bind_ver = min(ver, 5)
+                self.seat_id = self.client.alloc_id("wl_seat")
+                self.client.send_msg(
+                    self.registry_id,
+                    0,
+                    struct.pack("<I", name) + wl_pack_str(iface) + struct.pack("<II", bind_ver, self.seat_id),
+                )
+            elif iface == "zwlr_data_control_manager_v1" and self.dcm_id == 0:
+                bind_ver = min(ver, 2)
+                self.dcm_ver = bind_ver
+                self.dcm_id = self.client.alloc_id("zwlr_data_control_manager_v1")
+                self.client.send_msg(
+                    self.registry_id,
+                    0,
+                    struct.pack("<I", name) + wl_pack_str(iface) + struct.pack("<II", bind_ver, self.dcm_id),
+                )
+            self._maybe_bind_device()
+            if self.on_synced_extra is not None:
+                self.on_synced_extra("global", iface, name, ver)
+
+    def _maybe_bind_device(self):
+        if self.seat_id and self.dcm_id and self.dc_dev_id == 0:
+            self.dc_dev_id = self.client.alloc_id("zwlr_data_control_device_v1")
+            self.client.handlers[self.dc_dev_id] = self._on_dc_device
+            self.client.send_msg(self.dcm_id, 1, struct.pack("<II", self.dc_dev_id, self.seat_id))
+
+    def _on_init_sync(self, oid, opcode, payload):
+        self.client.handlers.pop(oid, None)
+        self.synced = True
+        if self.on_synced_extra is not None:
+            self.on_synced_extra("synced", None, 0, 0)
+
+    def _destroy_offer(self, offer_id):
+        if offer_id in self.offers:
+            self.offers.pop(offer_id, None)
+            self.client.handlers.pop(offer_id, None)
+            self.client.objects.pop(offer_id, None)
+            self.client.send_msg(offer_id, 1)
+
+    def _on_dc_device(self, oid, opcode, payload):
+        if opcode == 0:
+            offer_id = struct.unpack_from("<I", payload, 0)[0]
+            self.offers[offer_id] = []
+            self.client.objects[offer_id] = "zwlr_data_control_offer_v1"
+            self.client.handlers[offer_id] = self._on_offer
+        elif opcode == 1:
+            offer_id = struct.unpack_from("<I", payload, 0)[0]
+            if offer_id == 0:
+                return
+            mimes = self.offers.get(offer_id, [])
+            if self.owned_source_id != 0:
+                self._destroy_offer(offer_id)
+                return
+            chosen = None
+            for m in TEXT_MIMES:
+                if m in mimes:
+                    chosen = m
+                    break
+            if chosen is None:
+                self._destroy_offer(offer_id)
+                return
+            try:
+                r_fd, w_fd = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+            except OSError:
+                self._destroy_offer(offer_id)
+                return
+            self.client.send_msg(offer_id, 0, wl_pack_str(chosen), fds=(w_fd,))
+            self.loop.add_offer_reader(self, offer_id, r_fd)
+        elif opcode == 2:
+            self.dc_dev_id = 0
+        elif opcode == 3:
+            offer_id = struct.unpack_from("<I", payload, 0)[0]
+            if offer_id:
+                self._destroy_offer(offer_id)
+
+    def _on_offer(self, oid, opcode, payload):
+        if opcode == 0:
+            mime, _ = wl_unpack_str(payload, 0)
+            if mime and oid in self.offers:
+                self.offers[oid].append(mime)
+
+    def on_offer_bytes(self, offer_id, data):
+        self._destroy_offer(offer_id)
+        if not data or len(data) > MAX_CLIP_BYTES:
+            return
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            return
+        digest = hashlib.sha256(data).digest()
+        self.last_seen_digest = digest
+        self.cached_text_bytes = data
+        peer = self.peer_fn()
+        if peer is not None and not peer.client.dead:
+            if peer.owned_digest == digest and peer.owned_source_id != 0:
+                return
+            if peer.last_seen_digest == digest and peer.owned_source_id == 0:
+                return
+            peer.publish_bytes(data, digest=digest, skip_mirror=False)
+
+    def publish_bytes(self, data, digest=None, skip_mirror=False):
+        if self.client.dead or self.dcm_id == 0 or self.dc_dev_id == 0:
+            return 0
+        if digest is None:
+            digest = hashlib.sha256(data).digest()
+        src_id = self.client.alloc_id("zwlr_data_control_source_v1")
+        self.sources[src_id] = (data, skip_mirror)
+        self.client.handlers[src_id] = self._on_source
+        self.client.send_msg(self.dcm_id, 0, struct.pack("<I", src_id))
+        for m in TEXT_MIMES:
+            self.client.send_msg(src_id, 0, wl_pack_str(m))
+        prev_src = self.owned_source_id
+        self.owned_source_id = src_id
+        self.owned_digest = digest
+        if not skip_mirror:
+            self.cached_text_bytes = data
+            self.last_seen_digest = digest
+        self.client.send_msg(self.dc_dev_id, 0, struct.pack("<I", src_id))
+        if prev_src and prev_src in self.sources:
+            self.sources.pop(prev_src, None)
+            self.client.handlers.pop(prev_src, None)
+            self.client.send_msg(prev_src, 1)
+        return src_id
+
+    def _on_source(self, oid, opcode, payload):
+        if opcode == 0:
+            mime, _ = wl_unpack_str(payload, 0)
+            if not self.client.in_fds:
+                return
+            fd = self.client.in_fds.popleft()
+            entry = self.sources.get(oid)
+            if entry is None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                return
+            data, _ = entry
+            self.loop.add_source_writer(fd, data)
+        elif opcode == 1:
+            self.sources.pop(oid, None)
+            self.client.handlers.pop(oid, None)
+            self.client.send_msg(oid, 1)
+            if self.owned_source_id == oid:
+                self.owned_source_id = 0
+                self.owned_digest = None
+
+
+class BridgeLoop:
+    def __init__(self, runtime_dir, host_display, sway_display, ime_sock_path, sway_ipc_path):
+        self.runtime_dir = runtime_dir
+        self.ime_sock_path = ime_sock_path
+        self.sway_ipc_path = sway_ipc_path
+        self.sel = selectors.DefaultSelector()
+        self.running = True
+        self.timers = []
+        self.timer_seq = 0
+        self.wl_keys = {}
+        self.offer_readers = {}
+        self.source_writers = {}
+
+        host_path = wayland_socket_path(runtime_dir, host_display)
+        sway_path = wayland_socket_path(runtime_dir, sway_display)
+        self.sway_ep = ClipboardEndpoint(self, "sway", sway_path, lambda: self.host_ep)
+        self.host_ep = ClipboardEndpoint(self, "host", host_path, lambda: self.sway_ep)
+        self.sway_ep.on_synced_extra = self._on_sway_event
+
+        self.imm_id = 0
+        self.im_id = 0
+        self.im_active = False
+        self.im_pending_active = False
+        self.im_serial = 0
+        self.vkm_id = 0
+        self.vk_id = 0
+        self.vk_ready = False
+
+        self.ime_sock = None
+        self.ime_buf = bytearray()
+        self.next_ime_reconnect = 0.0
+        self.next_host_reconnect = 0.0
+
+        self.pending_paste_src = 0
+        self.saved_clipboard = None
+        self.restore_timer_id = None
+        self.paste_timer_id = None
+        self.initial_synced = False
+
+    def add_timer(self, delay, fn):
+        self.timer_seq += 1
+        tid = self.timer_seq
+        heapq.heappush(self.timers, (time.monotonic() + delay, tid, fn))
+        return tid
+
+    def cancel_timer(self, tid):
+        if tid is None:
+            return
+        for i, item in enumerate(self.timers):
+            if item[1] == tid:
+                self.timers[i] = (item[0], -1, lambda: None)
+
+    def register_wayland(self, client):
+        if client.sock is None:
+            return
+        fd = client.sock.fileno()
+        self.wl_keys[fd] = ("wl", client)
+        self.sel.register(client.sock, selectors.EVENT_READ, data=("wl", client))
+
+    def unregister_wayland(self, client):
+        if client.sock is None:
+            return
+        fd = client.sock.fileno()
+        self.wl_keys.pop(fd, None)
+        try:
+            self.sel.unregister(client.sock)
+        except Exception:
+            pass
+
+    def add_offer_reader(self, ep, offer_id, r_fd):
+        deadline = time.monotonic() + 1.0
+        self.offer_readers[r_fd] = [ep, offer_id, bytearray(), deadline]
+        self.sel.register(r_fd, selectors.EVENT_READ, data=("offer_read", r_fd))
+
+    def cancel_ep_readers(self, ep):
+        for fd in [k for k, v in self.offer_readers.items() if v[0] is ep]:
+            self.offer_readers.pop(fd, None)
+            try:
+                self.sel.unregister(fd)
+            except Exception:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def add_source_writer(self, fd, data):
+        try:
+            os.set_blocking(fd, False)
+        except OSError:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            return
+        deadline = time.monotonic() + 2.0
+        self.source_writers[fd] = [memoryview(data), 0, deadline]
+        self.sel.register(fd, selectors.EVENT_WRITE, data=("src_write", fd))
+
+    def _close_offer_reader(self, r_fd, process):
+        entry = self.offer_readers.pop(r_fd, None)
+        try:
+            self.sel.unregister(r_fd)
+        except Exception:
+            pass
+        try:
+            os.close(r_fd)
+        except OSError:
+            pass
+        if entry is not None:
+            ep, offer_id, buf, _ = entry
+            if process:
+                ep.on_offer_bytes(offer_id, bytes(buf))
+            else:
+                ep._destroy_offer(offer_id)
+
+    def _close_source_writer(self, fd):
+        self.source_writers.pop(fd, None)
+        try:
+            self.sel.unregister(fd)
+        except Exception:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+    def _on_sway_event(self, kind, iface, name, ver):
+        c = self.sway_ep.client
+        if kind == "global":
+            if iface == "zwp_input_method_manager_v2" and self.imm_id == 0:
+                self.imm_id = c.alloc_id("zwp_input_method_manager_v2")
+                c.send_msg(
+                    self.sway_ep.registry_id,
+                    0,
+                    struct.pack("<I", name) + wl_pack_str(iface) + struct.pack("<II", 1, self.imm_id),
+                )
+            elif iface == "zwp_virtual_keyboard_manager_v1" and self.vkm_id == 0:
+                self.vkm_id = c.alloc_id("zwp_virtual_keyboard_manager_v1")
+                c.send_msg(
+                    self.sway_ep.registry_id,
+                    0,
+                    struct.pack("<I", name) + wl_pack_str(iface) + struct.pack("<II", 1, self.vkm_id),
+                )
+            self._maybe_bind_sway_ime()
+        elif kind == "synced":
+            self._maybe_bind_sway_ime()
+            if not self.initial_synced:
+                self.initial_synced = True
+                if self.sway_ep.cached_text_bytes is None and self.host_ep.cached_text_bytes:
+                    self.sway_ep.publish_bytes(self.host_ep.cached_text_bytes, self.host_ep.last_seen_digest, skip_mirror=True)
+
+    def _maybe_bind_sway_ime(self):
+        c = self.sway_ep.client
+        if not self.sway_ep.seat_id:
+            return
+        if self.imm_id and self.im_id == 0:
+            self.im_id = c.alloc_id("zwp_input_method_v2")
+            c.handlers[self.im_id] = self._on_im
+            c.send_msg(self.imm_id, 0, struct.pack("<II", self.sway_ep.seat_id, self.im_id))
+        if self.vkm_id and self.vk_id == 0:
+            self.vk_id = c.alloc_id("zwp_virtual_keyboard_v1")
+            c.send_msg(self.vkm_id, 0, struct.pack("<II", self.sway_ep.seat_id, self.vk_id))
+            fd = -1
+            try:
+                fd = os.memfd_create("vk", os.MFD_CLOEXEC)
+            except (AttributeError, OSError):
+                try:
+                    with tempfile.TemporaryFile(dir=self.runtime_dir) as tf:
+                        fd = os.dup(tf.fileno())
+                except OSError:
+                    fd = -1
+            if fd >= 0:
+                try:
+                    os.write(fd, MINIMAL_KEYMAP)
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    c.send_msg(self.vk_id, 0, struct.pack("<II", 1, len(MINIMAL_KEYMAP)), fds=(fd,))
+                    self.vk_ready = True
+                except OSError:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+
+    def _on_im(self, oid, opcode, payload):
+        if opcode == 0:
+            self.im_pending_active = True
+        elif opcode == 1:
+            self.im_pending_active = False
+        elif opcode == 5:
+            self.im_active = self.im_pending_active
+            self.im_serial += 1
+        elif opcode == 6:
+            self.im_pending_active = False
+            self.im_active = False
+            self.im_id = 0
+
+    def _vk_key(self, code, pressed):
+        c = self.sway_ep.client
+        if c.dead or not self.vk_ready:
+            return
+        ts = int(time.monotonic() * 1000) & 0xFFFFFFFF
+        c.send_msg(self.vk_id, 1, struct.pack("<III", ts, code, 1 if pressed else 0))
+
+    def _vk_mods(self, mask):
+        c = self.sway_ep.client
+        if c.dead or not self.vk_ready:
+            return
+        c.send_msg(self.vk_id, 2, struct.pack("<IIII", mask, 0, 0, 0))
+
+    def _vk_tap(self, code, mod_code=0, mod_mask=0):
+        if mod_code:
+            self._vk_key(mod_code, True)
+            self._vk_mods(mod_mask)
+        self._vk_key(code, True)
+        self._vk_key(code, False)
+        if mod_code:
+            self._vk_key(mod_code, False)
+            self._vk_mods(0)
+
+    def _focused_app_id(self):
+        sock_path = self.sway_ipc_path
+        if not sock_path or not os.path.exists(sock_path):
+            return ""
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(0.05)
+        try:
+            s.connect(sock_path)
+            s.sendall(b"i3-ipc" + struct.pack("<II", 0, 4))
+            hdr = bytearray()
+            while len(hdr) < 14:
+                chunk = s.recv(14 - len(hdr))
+                if not chunk:
+                    return ""
+                hdr.extend(chunk)
+            length = struct.unpack("<II", hdr[6:14])[0]
+            body = bytearray()
+            while len(body) < length:
+                chunk = s.recv(length - len(body))
+                if not chunk:
+                    return ""
+                body.extend(chunk)
+            tree = json.loads(body.decode("utf-8", "replace"))
+            stack = [tree]
+            while stack:
+                node = stack.pop()
+                if node.get("focused"):
+                    return node.get("app_id") or (node.get("window_properties") or {}).get("class") or ""
+                stack.extend(node.get("floating_nodes") or ())
+                stack.extend(node.get("nodes") or ())
+        except Exception:
+            return ""
+        finally:
+            try:
+                s.close()
+            except OSError:
+                pass
+        return ""
+
+    def _handle_paste(self, text):
+        data = text.encode("utf-8")
+        if self.restore_timer_id is None:
+            self.saved_clipboard = self.sway_ep.cached_text_bytes
+        else:
+            self.cancel_timer(self.restore_timer_id)
+            self.restore_timer_id = None
+        if self.paste_timer_id is not None:
+            self.cancel_timer(self.paste_timer_id)
+            self.paste_timer_id = None
+        src_id = self.sway_ep.publish_bytes(data, skip_mirror=True)
+        self.pending_paste_src = src_id
+        self.sway_ep.client.flush()
+
+        def send_paste_combo():
+            self.paste_timer_id = None
+            app_id = self._focused_app_id()
+            if app_id == "foot" or app_id.startswith("omarchy."):
+                self._vk_tap(EV_INSERT, EV_LEFTSHIFT, MOD_SHIFT)
+            else:
+                self._vk_tap(EV_V, EV_LEFTCTRL, MOD_CTRL)
+
+        def restore_prev():
+            self.restore_timer_id = None
+            saved = self.saved_clipboard
+            self.saved_clipboard = None
+            expected = self.pending_paste_src
+            self.pending_paste_src = 0
+            if expected and self.sway_ep.owned_source_id == expected and saved is not None:
+                self.sway_ep.publish_bytes(saved, skip_mirror=True)
+
+        self.paste_timer_id = self.add_timer(0.02, send_paste_combo)
+        self.restore_timer_id = self.add_timer(0.35, restore_prev)
+
+    def _handle_ime_msg(self, msg):
+        op = msg.get("op")
+        c = self.sway_ep.client
+        if c.dead:
+            return
+        if op == "preedit":
+            text = msg.get("text") or ""
+            if self.im_id and self.im_active:
+                size = len(text.encode("utf-8"))
+                c.send_msg(self.im_id, 1, wl_pack_str(text) + struct.pack("<ii", size, size))
+                c.send_msg(self.im_id, 3, struct.pack("<I", self.im_serial))
+        elif op == "delete":
+            before_bytes = int(msg.get("before") or 0)
+            chars = int(msg.get("chars") or before_bytes)
+            if before_bytes > 0 and self.im_id and self.im_active:
+                c.send_msg(self.im_id, 2, struct.pack("<II", before_bytes, 0))
+                c.send_msg(self.im_id, 3, struct.pack("<I", self.im_serial))
+            elif chars > 0:
+                for _ in range(min(chars, 256)):
+                    self._vk_tap(EV_BACKSPACE)
+        elif op == "commit":
+            text = msg.get("text") or ""
+            if not text:
+                return
+            if self.im_id and self.im_active:
+                c.send_msg(self.im_id, 1, wl_pack_str("") + struct.pack("<ii", 0, 0))
+                c.send_msg(self.im_id, 0, wl_pack_str(text))
+                c.send_msg(self.im_id, 3, struct.pack("<I", self.im_serial))
+            else:
+                self._handle_paste(text)
+        elif op == "paste":
+            text = msg.get("text") or ""
+            if text:
+                self._handle_paste(text)
+
+    def _connect_ime(self):
+        if self.ime_sock is not None or not os.path.exists(self.ime_sock_path):
+            return
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.setblocking(False)
+        try:
+            s.connect(self.ime_sock_path)
+        except BlockingIOError:
+            pass
+        except OSError:
+            s.close()
+            return
+        self.ime_sock = s
+        self.ime_buf.clear()
+        self.sel.register(s, selectors.EVENT_READ, data=("ime", None))
+
+    def _close_ime(self):
+        if self.ime_sock is not None:
+            try:
+                self.sel.unregister(self.ime_sock)
+            except Exception:
+                pass
+            try:
+                self.ime_sock.close()
+            except OSError:
+                pass
+            self.ime_sock = None
+        self.ime_buf.clear()
+
+    def _read_ime(self):
+        if self.ime_sock is None:
+            return
+        while True:
+            try:
+                chunk = self.ime_sock.recv(8192)
+            except BlockingIOError:
+                break
+            except OSError:
+                self._close_ime()
+                return
+            if not chunk:
+                self._close_ime()
+                return
+            self.ime_buf.extend(chunk)
+        while True:
+            nl = self.ime_buf.find(b"\n")
+            if nl < 0:
+                break
+            line = bytes(self.ime_buf[:nl]).decode("utf-8", "replace").strip()
+            del self.ime_buf[: nl + 1]
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            self._handle_ime_msg(msg)
+
+    def _update_wl_interest(self, client):
+        if client.dead or client.sock is None:
+            return
+        events = selectors.EVENT_READ | (selectors.EVENT_WRITE if client.out_queue else 0)
+        try:
+            self.sel.modify(client.sock, events, data=("wl", client))
+        except KeyError:
+            pass
+
+    def run(self):
+        if not self.sway_ep.connect():
+            return 1
+        if not self.host_ep.connect():
+            self.next_host_reconnect = time.monotonic() + 0.5
+        self._connect_ime()
+        self.next_ime_reconnect = time.monotonic() + 0.5
+
+        while self.running:
+            now = time.monotonic()
+            if self.host_ep.client.dead and now >= self.next_host_reconnect:
+                self.host_ep.disconnect()
+                self.host_ep.connect()
+                self.next_host_reconnect = now + 1.0
+            if self.ime_sock is None and now >= self.next_ime_reconnect:
+                self._connect_ime()
+                self.next_ime_reconnect = now + 0.5
+
+            for fd, entry in list(self.offer_readers.items()):
+                if now >= entry[3]:
+                    self._close_offer_reader(fd, process=bool(entry[2]))
+            for fd, entry in list(self.source_writers.items()):
+                if now >= entry[2]:
+                    self._close_source_writer(fd)
+
+            while self.timers and self.timers[0][0] <= now:
+                _, tid, fn = heapq.heappop(self.timers)
+                if tid >= 0:
+                    fn()
+
+            self.sway_ep.client.flush()
+            self.host_ep.client.flush()
+            if self.sway_ep.client.dead:
+                break
+            if self.host_ep.client.dead and self.host_ep.client.sock is not None:
+                self.host_ep.disconnect()
+                self.next_host_reconnect = time.monotonic() + 1.0
+
+            self._update_wl_interest(self.sway_ep.client)
+            if not self.host_ep.client.dead:
+                self._update_wl_interest(self.host_ep.client)
+
+            next_wakeup = now + 0.5
+            if self.timers:
+                next_wakeup = min(next_wakeup, self.timers[0][0])
+            if self.host_ep.client.dead:
+                next_wakeup = min(next_wakeup, self.next_host_reconnect)
+            if self.ime_sock is None:
+                next_wakeup = min(next_wakeup, self.next_ime_reconnect)
+            for entry in self.offer_readers.values():
+                next_wakeup = min(next_wakeup, entry[3])
+            timeout = max(0.01, next_wakeup - time.monotonic())
+
+            events = self.sel.select(timeout)
+            for key, mask in events:
+                kind, obj = key.data
+                if kind == "wl":
+                    if mask & selectors.EVENT_READ:
+                        obj.read_events()
+                    if mask & selectors.EVENT_WRITE:
+                        obj.flush()
+                elif kind == "ime":
+                    self._read_ime()
+                elif kind == "offer_read":
+                    entry = self.offer_readers.get(obj)
+                    if entry is not None:
+                        try:
+                            chunk = os.read(obj, 65536)
+                        except BlockingIOError:
+                            chunk = b""
+                        except OSError:
+                            self._close_offer_reader(obj, process=False)
+                            continue
+                        if not chunk:
+                            self._close_offer_reader(obj, process=True)
+                        elif len(entry[2]) + len(chunk) > MAX_CLIP_BYTES:
+                            self._close_offer_reader(obj, process=False)
+                        else:
+                            entry[2].extend(chunk)
+                elif kind == "src_write":
+                    entry = self.source_writers.get(obj)
+                    if entry is not None:
+                        mv, off, _ = entry
+                        try:
+                            n = os.write(obj, mv[off:])
+                        except BlockingIOError:
+                            n = 0
+                        except OSError:
+                            self._close_source_writer(obj)
+                            continue
+                        off += n
+                        if off >= len(mv):
+                            self._close_source_writer(obj)
+                        else:
+                            entry[1] = off
+
+        self._close_ime()
+        self.sway_ep.disconnect()
+        self.host_ep.disconnect()
+        for fd in list(self.offer_readers.keys()):
+            self._close_offer_reader(fd, process=False)
+        for fd in list(self.source_writers.keys()):
+            self._close_source_writer(fd)
+        self.sel.close()
+        return 0
+
+
+def acquire_pid_lock(pid_path):
+    try:
+        with open(pid_path, "r", encoding="utf-8") as f:
+            old_pid = int(f.read().strip())
+    except Exception:
+        old_pid = 0
+    if old_pid > 1 and old_pid != os.getpid():
+        try:
+            with open(f"/proc/{old_pid}/cmdline", "rb") as f:
+                cmd = f.read()
+        except OSError:
+            cmd = b""
+        if b"omarchy-desktop-bridge" in cmd:
+            try:
+                os.kill(old_pid, signal.SIGTERM)
+            except OSError:
+                pass
+            for _ in range(25):
+                try:
+                    os.kill(old_pid, 0)
+                    time.sleep(0.02)
+                except OSError:
+                    break
+    with open(pid_path, "w", encoding="utf-8") as f:
+        f.write(f"{os.getpid()}\n")
+
+
+def release_pid_lock(pid_path):
+    try:
+        with open(pid_path, "r", encoding="utf-8") as f:
+            owner = int(f.read().strip())
+        if owner == os.getpid():
+            os.unlink(pid_path)
+    except Exception:
+        pass
+
+
+def main():
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "/run/user/0")
+    host_display = os.environ.get("OMALAUNCHER_WAYLAND", "wayland-0")
+    sway_display = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
+    if sway_display == host_display:
+        sway_display = "wayland-1"
+    ime_sock_path = os.path.join(runtime_dir, "ime.sock")
+    sway_ipc_path = os.environ.get("SWAYSOCK", "")
+    pid_path = os.path.join(runtime_dir, "omarchy-desktop-bridge.pid")
+
+    acquire_pid_lock(pid_path)
+    loop = BridgeLoop(runtime_dir, host_display, sway_display, ime_sock_path, sway_ipc_path)
+
+    def on_sig(signum, frame):
+        loop.running = False
+
+    signal.signal(signal.SIGTERM, on_sig)
+    signal.signal(signal.SIGINT, on_sig)
+    try:
+        return loop.run()
+    finally:
+        release_pid_lock(pid_path)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -152,12 +152,13 @@ class TerminalSession(
             rows: Int,
             cellWidth: Int = 0,
             cellHeight: Int = 0,
+            userMode: Boolean = false,
             onOutput: () -> Unit = {},
             onExit: (Int) -> Unit = {},
         ): TerminalSession {
             if (!TerminalLibrary.available) throw IOException("no built-in terminal in this build")
             val ksu = proot.ksuActive
-            val (argv, env) = proot.ptyCommand(guestScript(command, useSetsid = !ksu))
+            val (argv, env) = proot.ptyCommand(guestScript(command, useSetsid = !ksu, userMode = userMode))
             val logError: (Int, String) -> Unit = { code, out ->
                 runCatching {
                     java.io.File(proot.tmpDir, "last-launch-err.log").writeText(
@@ -172,7 +173,13 @@ class TerminalSession(
         fun guestScript(
             command: String?,
             useSetsid: Boolean = true,
+            userMode: Boolean = false,
         ): String {
+            if (command == null && userMode) {
+                val runner = if (useSetsid) "setsid -c /usr/local/bin/oma-term --shell --user" else "/usr/local/bin/oma-term --shell --user"
+                val fallbackRunner = if (useSetsid) "setsid -c \"\${shell:-/bin/bash}\"" else "\"\${shell:-/bin/bash}\""
+                return "if [ -x /usr/local/bin/oma-term ]; then exec env COLORTERM=truecolor $runner; fi; shell=\$(getent passwd \"\$(id -u)\" | cut -d: -f7); exec env COLORTERM=truecolor $fallbackRunner"
+            }
             val program = command?.let { "bash -c ${shellQuote(it)}" } ?: "\"\${shell:-/bin/bash}\""
             val runner = if (useSetsid) "setsid -c $program" else program
             return "shell=\$(getent passwd \"\$(id -u)\" | cut -d: -f7); exec env COLORTERM=truecolor $runner"

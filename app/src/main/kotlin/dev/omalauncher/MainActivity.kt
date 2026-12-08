@@ -12,6 +12,9 @@ import androidx.compose.runtime.derivedStateOf
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.content.edit
@@ -24,6 +27,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import dev.omalauncher.ui.BrowserPages
+import dev.omalauncher.ui.HardwareShortcutGuard
 import dev.omalauncher.ui.ImagePicker
 import dev.omalauncher.ui.WidgetAsks
 import dev.omalauncher.ui.Palette
@@ -53,6 +57,18 @@ class MainActivity : ComponentActivity() {
     private val state = LauncherState()
     private val imagePicker = ImagePicker(this) { runtime }
     private val asks = WidgetAsks(this)
+    private val shortcuts =
+        HardwareShortcutGuard(
+            sink = { runtime.terminals.keyboard },
+            onImagePicker = { runtime.keyboard.pickImages() },
+            onAltSpace = { event ->
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    runtime.openSpotlight(runtime.desktop.preferredExternalDisplayId())
+                }
+                true
+            },
+        )
+    private val preImeHandler: (KeyEvent) -> Boolean = shortcuts::handle
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
@@ -138,6 +154,7 @@ class MainActivity : ComponentActivity() {
             runtime.wm.focus(null)
         }
         runtime.keyboard.imagePicker = imagePicker
+        runtime.keyboard.onPreImeKey = preImeHandler
         asks.resumed(runtime)
         removeStaleWindowTasks()
         // Android shows pinned shortcuts only to the default home app.
@@ -186,19 +203,29 @@ class MainActivity : ComponentActivity() {
         handleTileRequest(intent)
     }
 
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<KeyboardShortcutGroup>?,
+        menu: Menu?,
+        deviceId: Int,
+    ) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data?.add(
+            KeyboardShortcutGroup(
+                getString(R.string.shortcuts_group_omalauncher),
+                listOf(
+                    KeyboardShortcutInfo(getString(R.string.shortcut_spotlight), KeyEvent.KEYCODE_SPACE, KeyEvent.META_ALT_ON),
+                    KeyboardShortcutInfo(getString(R.string.shortcut_toggle_gboard), KeyEvent.KEYCODE_K, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON),
+                    KeyboardShortcutInfo(getString(R.string.shortcut_import_image), KeyEvent.KEYCODE_I, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON),
+                ),
+            ),
+        )
+    }
+
     // Lint flags super.dispatchKeyEvent: ComponentActivity marks its override @RestrictTo, but Activity's is public API.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) keyPressed(window.decorView)
-        if (event.keyCode == KeyEvent.KEYCODE_SPACE &&
-            event.isAltPressed &&
-            !event.isCtrlPressed &&
-            !event.isMetaPressed &&
-            event.action == KeyEvent.ACTION_DOWN
-        ) {
-            if (event.repeatCount == 0) runtime.openSpotlight(runtime.desktop.preferredExternalDisplayId())
-            return true
-        }
+        if (shortcuts.handle(event)) return true
         if (event.isMetaPressed && event.action == KeyEvent.ACTION_DOWN && shortcut(event.keyCode)) return true
         if (event.keyCode != KeyEvent.KEYCODE_BACK && runtime.terminals.active != null && runtime.keyboard.handle(event)) return true
         if (movesFocus(event.keyCode) && event.action == KeyEvent.ACTION_DOWN) {
@@ -218,6 +245,8 @@ class MainActivity : ComponentActivity() {
     /** Android sends the lift of keys held as home goes, like Super, elsewhere. */
     override fun onPause() {
         super.onPause()
+        shortcuts.reset()
+        if (runtime.keyboard.onPreImeKey === preImeHandler) runtime.keyboard.onPreImeKey = { false }
         runtime.keyboard.releaseHeld()
         if (runtime.keyboard.imagePicker === imagePicker) runtime.keyboard.imagePicker = null
         asks.paused(runtime)

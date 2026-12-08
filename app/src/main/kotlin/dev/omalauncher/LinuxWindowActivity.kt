@@ -11,6 +11,9 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.KeyboardShortcutInfo
+import android.view.Menu
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.createBitmap
 import dev.omalauncher.ui.ExtraKeys
+import dev.omalauncher.ui.HardwareShortcutGuard
 import dev.omalauncher.ui.ImagePicker
 import dev.omalauncher.ui.KeyboardSink
 import dev.omalauncher.linux.DesktopManager
@@ -77,6 +81,18 @@ class LinuxWindowActivity : InstantActivity() {
     private var terminalView: NativeTerminalView? = null
     private var windowSurfaceView: View? = null
     private var keyboardSink: KeyboardSink? = null
+    private val shortcuts =
+        HardwareShortcutGuard(
+            sink = { keyboardSink },
+            onImagePicker = { runtime.keyboard.pickImages() },
+            onAltSpace = { event ->
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    runtime.openSpotlight(currentDisplayId())
+                }
+                true
+            },
+        )
+    private val preImeHandler: (KeyEvent) -> Boolean = shortcuts::handle
 
     private var facesLoaded = false
     private val closeWhenEnded = { closeInstantly() }
@@ -90,7 +106,17 @@ class LinuxWindowActivity : InstantActivity() {
         }
         this.window = window
         setInstantContent {
-            LeftToRight { AppWindow(runtime, window, onSurfaceView = { windowSurfaceView = it }, onSink = { keyboardSink = it }) }
+            LeftToRight {
+                AppWindow(
+                    runtime,
+                    window,
+                    onSurfaceView = { windowSurfaceView = it },
+                    onSink = {
+                        keyboardSink = it
+                        it?.onPreImeKey = preImeHandler
+                    },
+                )
+            }
             BackHandler { backInstantly() }
             LaunchedEffect(window) {
                 snapshotFlow { window in runtime.wm.appWindows }.first { !it }
@@ -145,7 +171,16 @@ class LinuxWindowActivity : InstantActivity() {
         val density = LocalDensity.current
         val keyboard = (WindowInsets.imeAnimationTarget.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0)
         Box(Modifier.fillMaxSize().background(Palette.background).systemBarsPadding()) {
-            AndroidView(factory = { KeyboardSink(it, runtime.keyboard).also { v -> sink = v; keyboardSink = v } }, modifier = Modifier.size(1.dp))
+            AndroidView(
+                factory = {
+                    KeyboardSink(it, runtime.keyboard).also { v ->
+                        v.onPreImeKey = preImeHandler
+                        sink = v
+                        keyboardSink = v
+                    }
+                },
+                modifier = Modifier.size(1.dp),
+            )
             Column(Modifier.fillMaxSize().padding(bottom = with(density) { keyboard.toDp() })) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     AndroidView(
@@ -230,6 +265,7 @@ class LinuxWindowActivity : InstantActivity() {
         window?.let(runtime.wm::focus)
         if (terminal != null) takeKeyboard()
         runtime.keyboard.imagePicker = imagePicker
+        runtime.keyboard.onPreImeKey = preImeHandler
         asks.resumed(runtime)
     }
 
@@ -251,27 +287,28 @@ class LinuxWindowActivity : InstantActivity() {
         if (isFinishing && w in runtime.wm.appWindows) runtime.wm.close(w)
     }
 
+    override fun onProvideKeyboardShortcuts(
+        data: MutableList<KeyboardShortcutGroup>?,
+        menu: Menu?,
+        deviceId: Int,
+    ) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data?.add(
+            KeyboardShortcutGroup(
+                getString(R.string.shortcuts_group_omalauncher),
+                listOf(
+                    KeyboardShortcutInfo(getString(R.string.shortcut_spotlight), KeyEvent.KEYCODE_SPACE, KeyEvent.META_ALT_ON),
+                    KeyboardShortcutInfo(getString(R.string.shortcut_toggle_gboard), KeyEvent.KEYCODE_K, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON),
+                    KeyboardShortcutInfo(getString(R.string.shortcut_import_image), KeyEvent.KEYCODE_I, KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON),
+                ),
+            ),
+        )
+    }
+
     // Lint flags super.dispatchKeyEvent: ComponentActivity marks its override @RestrictTo, but Activity's is public API.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_SPACE &&
-            event.isAltPressed &&
-            !event.isCtrlPressed &&
-            !event.isMetaPressed &&
-            event.action == KeyEvent.ACTION_DOWN
-        ) {
-            if (event.repeatCount == 0) runtime.openSpotlight(currentDisplayId())
-            return true
-        }
-        if (event.keyCode == KeyEvent.KEYCODE_K &&
-            event.isCtrlPressed &&
-            event.isAltPressed &&
-            !event.isMetaPressed &&
-            event.action == KeyEvent.ACTION_DOWN
-        ) {
-            if (event.repeatCount == 0) keyboardSink?.toggle()
-            return true
-        }
+        if (shortcuts.handle(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && event.isMetaPressed && event.action == KeyEvent.ACTION_DOWN) {
             if (event.repeatCount == 0) backInstantly()
             return true
@@ -299,6 +336,8 @@ class LinuxWindowActivity : InstantActivity() {
     /** Android sends the lift of keys held as the window goes, like Super, elsewhere. */
     override fun onPause() {
         super.onPause()
+        shortcuts.reset()
+        if (runtime.keyboard.onPreImeKey === preImeHandler) runtime.keyboard.onPreImeKey = { false }
         runtime.desktop.unregisterForegroundHost(this)
         runtime.keyboard.releaseHeld()
         if (runtime.keyboard.imagePicker === imagePicker) runtime.keyboard.imagePicker = null

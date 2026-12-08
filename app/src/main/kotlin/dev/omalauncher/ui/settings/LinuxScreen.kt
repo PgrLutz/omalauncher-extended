@@ -288,16 +288,30 @@ private fun KsuChrootRow(runtime: Runtime) {
             on -> Palette.accent
             else -> Palette.muted
         }
-    Row(Modifier.card(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            BasicText(stringResource(R.string.linux_ksu_title), style = Mono.copy(fontSize = TextSize.Item))
-            BasicText(stringResource(statusRes), style = Mono.copy(color = statusColor, fontSize = TextSize.Small))
+    Column(Modifier.card(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                BasicText(stringResource(R.string.linux_ksu_title), style = Mono.copy(fontSize = TextSize.Item))
+                BasicText(stringResource(statusRes), style = Mono.copy(color = statusColor, fontSize = TextSize.Small))
+            }
+            val passed = Modifier.takesPassedKeys().passesKeys()
+            if (on) {
+                BracketAction(stringResource(R.string.linux_gpu_turn_off), Palette.red, passed) { proot.changeKsuChroot(false) }
+            } else {
+                BracketAction(stringResource(R.string.linux_gpu_turn_on), Palette.accent, passed) { proot.changeKsuChroot(true) }
+            }
         }
-        val passed = Modifier.takesPassedKeys().passesKeys()
-        if (on) {
-            BracketAction(stringResource(R.string.linux_gpu_turn_off), Palette.red, passed) { proot.changeKsuChroot(false) }
-        } else {
-            BracketAction(stringResource(R.string.linux_gpu_turn_on), Palette.accent, passed) { proot.changeKsuChroot(true) }
+        if (proot.ksuActive) {
+            val userMode = runtime.style.style[Style.TERMINAL_USER_MODE]
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                BracketAction(
+                    stringResource(if (userMode) R.string.linux_user_mode_on else R.string.linux_user_mode_off),
+                    if (userMode) Palette.green else Palette.muted,
+                    Modifier.passesKeys(),
+                ) {
+                    runtime.style.update { it.with(Style.TERMINAL_USER_MODE, !userMode) }
+                }
+            }
         }
     }
 }

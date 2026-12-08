@@ -85,6 +85,48 @@ class Input(
 
     private fun textInputsOf(client: Client) = client.all(TextInput::class.java)
 
+    private fun activeTextInputs(): List<TextInput> =
+        keyboardFocus?.let { f -> textInputsOf(f.client).filter { it.isEnabled } }.orEmpty()
+
+    val hasActiveTextInput: Boolean
+        get() = activeTextInputs().isNotEmpty()
+
+    fun imePreedit(text: String): Boolean {
+        val targets = activeTextInputs()
+        if (targets.isEmpty()) return false
+        val end = text.toByteArray().size
+        val value = text.ifEmpty { null }
+        targets.forEach {
+            it.preedit(value, end, end)
+            it.done()
+        }
+        return true
+    }
+
+    fun imeCommit(text: String): Boolean {
+        val targets = activeTextInputs()
+        if (targets.isEmpty()) return false
+        targets.forEach {
+            it.preedit(null, 0, 0)
+            it.commit(text)
+            it.done()
+        }
+        return true
+    }
+
+    fun imeDeleteSurrounding(
+        beforeBytes: Int,
+        afterBytes: Int = 0,
+    ): Boolean {
+        val targets = activeTextInputs()
+        if (targets.isEmpty()) return false
+        targets.forEach {
+            it.deleteSurrounding(beforeBytes, afterBytes)
+            it.done()
+        }
+        return true
+    }
+
     fun addTextInput(t: TextInput) {
         val focus = keyboardFocus
         if (focus != null && focus.client === t.client) t.enter(focus)

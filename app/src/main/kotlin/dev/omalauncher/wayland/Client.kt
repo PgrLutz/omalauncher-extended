@@ -257,7 +257,7 @@ class Client(
     private companion object {
         const val MAX_FDS = 28
 
-        val FD_REQUESTS = mapOf("wl_shm" to setOf(0), "wl_data_offer" to setOf(1))
+        val FD_REQUESTS = mapOf("wl_shm" to setOf(0), "wl_data_offer" to setOf(1), "zwlr_data_control_offer_v1" to setOf(0))
     }
 }
 

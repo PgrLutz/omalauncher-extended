@@ -20,6 +20,10 @@ case "${1-}" in
     ;;
 esac
 
+if [ "$(id -u)" != "0" ] && [ -S /run/oma-elevate/sock ] && [ -x /usr/local/lib/oma-user/oma-sudo ]; then
+  exec /usr/local/lib/oma-user/oma-sudo --oma-android-su "$@"
+fi
+
 if [ ! -x "$HOST_ROOT/system/bin/sh" ] || [ ! -x "$HOST_ROOT/system/bin/env" ]; then
   echo "android-su: requires KernelSU root chroot (enable in Settings -> Linux)" >&2
   exit 1

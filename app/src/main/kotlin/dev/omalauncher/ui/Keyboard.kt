@@ -3,6 +3,7 @@ package dev.omalauncher.ui
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,12 +16,14 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import dev.omalauncher.linux.ImeBridge
 import dev.omalauncher.theme.Style
 import dev.omalauncher.wayland.GuestImages
 import dev.omalauncher.wayland.Keys
@@ -54,6 +57,14 @@ class KeyboardBridge(
 ) {
     var onShortcut: (Int) -> Boolean = { false }
 
+    var onPreImeKey: (KeyEvent) -> Boolean = { false }
+
+    var onCursorMoved: () -> Unit = {}
+
+    var imeBridge: ImeBridge? = null
+
+    var isDesktopFocused: () -> Boolean = { false }
+
     var flush: () -> Unit = {}
 
     var target: KeyTarget? = null
@@ -81,6 +92,7 @@ class KeyboardBridge(
         val code = Keys.evdev(event) ?: event.scanCode.takeIf { it > 0 } ?: return false
         if (wm.focused == null && target == null) return false
         if (!Keys.isModifier(code)) {
+            if (event.action == KeyEvent.ACTION_DOWN && resetsImeContext(event)) onCursorMoved()
             holdImplied(event.metaState)
         } else if (event.action == KeyEvent.ACTION_DOWN) {
             implied -= code
@@ -136,10 +148,15 @@ class KeyboardBridge(
 
     fun paste(text: String) {
         liftImplied()
-        target?.paste(text) ?: run {
-            wm.server.insertText(text)
-            tap(Keys.KEY_INSERT, Keys.KEY_LEFTSHIFT)
-        }
+        onCursorMoved()
+        val desktopIme = imeBridge
+        target?.paste(text)
+            ?: if (isDesktopFocused() && desktopIme?.paste(text) == true) {
+                Unit
+            } else {
+                wm.server.insertText(text)
+                tap(Keys.KEY_INSERT, Keys.KEY_LEFTSHIFT)
+            }
     }
 
     /** Agents attach an image's path only when it comes as a paste. */
@@ -255,6 +272,62 @@ class KeyboardBridge(
     fun composing(text: CharSequence) {
         target?.composing(text)
     }
+
+    fun imePreedit(text: CharSequence) {
+        val t = target
+        if (t != null) {
+            t.composing(text)
+            return
+        }
+        val s = text.toString()
+        val bridge = imeBridge
+        if (isDesktopFocused() && bridge?.preedit(s) == true) return
+        if (wm.server.hasActiveTextInput) wm.server.postInput { imePreedit(s) }
+    }
+
+    fun imeCommit(text: String) {
+        if (text.isEmpty()) return
+        val t = target
+        if (t != null) {
+            if ('\n' in text || '\r' in text || '\t' in text || text.length > 16) t.paste(text) else type(text)
+            return
+        }
+        val bridge = imeBridge
+        if (isDesktopFocused() && bridge?.commit(text) == true) return
+        if (wm.server.hasActiveTextInput) {
+            liftImplied()
+            wm.server.postInput { imeCommit(text) }
+            return
+        }
+        if ('\n' in text || '\r' in text || '\t' in text || text.length > 16) {
+            paste(text)
+        } else {
+            type(text)
+        }
+    }
+
+    fun imeDeleteSurrounding(
+        beforeChars: Int,
+        beforeBytes: Int,
+    ) {
+        if (beforeChars <= 0 && beforeBytes <= 0) return
+        val t = target
+        if (t != null) {
+            repeat(beforeChars.coerceAtLeast(1)) { tap(Keys.KEY_BACKSPACE) }
+            return
+        }
+        val bridge = imeBridge
+        if (isDesktopFocused() && bridge?.deleteSurrounding(beforeBytes, beforeChars.coerceAtLeast(1)) == true) return
+        if (wm.server.hasActiveTextInput) {
+            wm.server.postInput { imeDeleteSurrounding(beforeBytes, 0) }
+            return
+        }
+        repeat(beforeChars.coerceAtLeast(1)) { tap(Keys.KEY_BACKSPACE) }
+    }
+
+    private fun resetsImeContext(event: KeyEvent): Boolean =
+        event.isCtrlPressed ||
+            event.keyCode in cursorResetKeys
 }
 
 class KeyboardSink(
@@ -291,14 +364,19 @@ class KeyboardSink(
     private var composing: CharSequence = ""
         set(value) {
             field = value
-            bridge.composing(value)
+            bridge.imePreedit(value)
         }
 
+    private val shadow = ImeShadowBuffer()
+
+    var onPreImeKey: ((KeyEvent) -> Boolean)? = null
+
     private val flushComposing: () -> Unit = {
-        val text = composing
+        val text = composing.toString()
         if (text.isNotEmpty()) {
             composing = ""
-            bridge.type(text)
+            shadow.finishComposing()
+            bridge.imeCommit(text)
             imm().restartInput(this)
         }
     }
@@ -306,15 +384,32 @@ class KeyboardSink(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         bridge.flush = flushComposing
+        bridge.onCursorMoved = shadow::clear
         val uri = Settings.Secure.getUriFor(Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE)
         context.contentResolver.registerContentObserver(uri, false, subtypeObserver)
     }
 
     override fun onDetachedFromWindow() {
         if (bridge.flush === flushComposing) bridge.flush = {}
+        bridge.onCursorMoved = {}
         context.contentResolver.unregisterContentObserver(subtypeObserver)
         super.onDetachedFromWindow()
     }
+
+    override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean {
+        if (onPreImeKey?.invoke(event) == true || bridge.onPreImeKey(event)) return true
+        return super.dispatchKeyEventPreIme(event)
+    }
+
+    override fun onKeyDown(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean = bridge.handle(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean = bridge.handle(event) || super.onKeyUp(keyCode, event)
 
     override fun onCheckIsTextEditor() = softKeyboard
 
@@ -328,17 +423,43 @@ class KeyboardSink(
         // So Gboard's clipboard and screenshot suggestions can insert an image, see [KeyboardBridge.insertImage].
         outAttrs.contentMimeTypes = arrayOf("image/*")
         return object : BaseInputConnection(this, false) {
+            override fun getTextBeforeCursor(
+                n: Int,
+                flags: Int,
+            ): CharSequence = shadow.textBeforeCursor(n)
+
+            override fun getSurroundingText(
+                beforeLength: Int,
+                afterLength: Int,
+                flags: Int,
+            ): SurroundingText? {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+                val before = shadow.textBeforeCursor(beforeLength)
+                return SurroundingText(before, before.length, before.length, 0)
+            }
+
+            override fun setComposingRegion(
+                start: Int,
+                end: Int,
+            ): Boolean {
+                shadow.setComposingRegion(start, end)
+                return true
+            }
+
             override fun setComposingText(
                 text: CharSequence,
                 newCursorPosition: Int,
             ): Boolean {
+                shadow.setComposing(text.toString())
                 composing = text
                 return true
             }
 
             override fun finishComposingText(): Boolean {
-                bridge.type(composing)
+                val text = composing.toString()
                 composing = ""
+                shadow.finishComposing()
+                bridge.imeCommit(text)
                 return true
             }
 
@@ -348,11 +469,8 @@ class KeyboardSink(
             ): Boolean {
                 composing = ""
                 val s = text.toString()
-                if ('\n' in s || '\r' in s || '\t' in s || s.length > 16) {
-                    bridge.paste(s)
-                } else {
-                    bridge.type(text)
-                }
+                shadow.appendCommitted(s)
+                bridge.imeCommit(s)
                 return true
             }
 
@@ -360,7 +478,9 @@ class KeyboardSink(
                 beforeLength: Int,
                 afterLength: Int,
             ): Boolean {
-                repeat(beforeLength.coerceAtLeast(1)) { bridge.tap(Keys.KEY_BACKSPACE) }
+                if (beforeLength <= 0) return true
+                val (chars, bytes) = shadow.deleteBefore(beforeLength)
+                bridge.imeDeleteSurrounding(chars, bytes)
                 return true
             }
 
@@ -377,8 +497,13 @@ class KeyboardSink(
                 textAttribute: TextAttribute?,
             ): Boolean {
                 composing = ""
-                repeat(end - start) { bridge.tap(Keys.KEY_BACKSPACE) }
-                bridge.type(text)
+                if (end > start) {
+                    val (chars, bytes) = shadow.deleteBefore(end - start)
+                    bridge.imeDeleteSurrounding(chars, bytes)
+                }
+                val s = text.toString()
+                shadow.appendCommitted(s)
+                bridge.imeCommit(s)
                 return true
             }
 
@@ -400,7 +525,10 @@ class KeyboardSink(
             override fun sendKeyEvent(event: KeyEvent): Boolean {
                 // Text with no key code, which some IMEs send as one event.
                 if (event.action == KeyEvent.ACTION_MULTIPLE && event.keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-                    event.characters?.let(bridge::type)
+                    event.characters?.let {
+                        shadow.appendCommitted(it)
+                        bridge.imeCommit(it)
+                    }
                 } else {
                     bridge.handle(event)
                 }
@@ -420,6 +548,17 @@ class KeyboardSink(
 
     fun toggle() = if (softKeyboard) hide() else show()
 
+    fun toggleQuiet() = if (softKeyboard) hide() else attachQuiet()
+
+    fun attachQuiet() {
+        val imm = imm()
+        softKeyboard = true
+        isFocusable = true
+        isFocusableInTouchMode = true
+        requestFocus()
+        imm.restartInput(this)
+    }
+
     fun show() {
         val imm = imm()
         softKeyboard = true
@@ -435,6 +574,8 @@ class KeyboardSink(
         val imm = imm()
         imm.hideSoftInputFromWindow(windowToken, 0)
         softKeyboard = false
+        if (composing.isNotEmpty()) composing = ""
+        shadow.clear()
         bridge.clearLatches()
         imm.restartInput(this)
         clearFocus()
@@ -481,3 +622,17 @@ private val impliedModifiers =
     )
 
 private val volumeKeys = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)
+
+private val cursorResetKeys =
+    setOf(
+        KeyEvent.KEYCODE_DPAD_UP,
+        KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_MOVE_HOME,
+        KeyEvent.KEYCODE_MOVE_END,
+        KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_NUMPAD_ENTER,
+        KeyEvent.KEYCODE_TAB,
+        KeyEvent.KEYCODE_ESCAPE,
+    )

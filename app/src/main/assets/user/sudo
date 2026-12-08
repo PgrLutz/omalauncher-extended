@@ -1,0 +1,10 @@
+#!/bin/sh
+if [ -x /usr/local/lib/oma-user/oma-sudo ]; then
+  if [ "$(id -u)" != "0" ] && [ -S /run/oma-elevate/sock ]; then
+    exec /usr/local/lib/oma-user/oma-sudo "$@"
+  fi
+  if [ "${OMALAUNCHER_ROOT:-}" = "ksu" ] || [ -x /proc/1/root/system/bin/sh ]; then
+    exec /usr/local/lib/oma-user/oma-sudo "$@"
+  fi
+fi
+exec /usr/bin/sudo "$@"

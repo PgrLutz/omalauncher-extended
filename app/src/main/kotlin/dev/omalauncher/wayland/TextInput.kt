@@ -30,6 +30,9 @@ class TextInput(
     private var pendingCursor: IntArray? = null
 
     private var enabled = false
+    private var serial = 0
+
+    val isEnabled get() = enabled
 
     var cursor: IntArray? = null
         private set
@@ -47,6 +50,7 @@ class TextInput(
             2 -> pendingEnabled = false
             6 -> pendingCursor = intArrayOf(args.int(), args.int(), args.int(), args.int())
             7 -> {
+                serial++
                 pendingEnabled?.let { enabled = it }
                 // text-input-v3: enabling resets the state, the cursor rectangle with it.
                 cursor =
@@ -64,7 +68,23 @@ class TextInput(
     fun enter(surface: Surface) = send(event(0).obj(surface.id))
 
     fun leave(surface: Surface) {
+        enabled = false
         send(event(1).obj(surface.id))
         cursor = null
     }
+
+    fun preedit(
+        text: String?,
+        cursorBegin: Int,
+        cursorEnd: Int,
+    ) = send(event(2).string(text).int(cursorBegin).int(cursorEnd))
+
+    fun commit(text: String?) = send(event(3).string(text))
+
+    fun deleteSurrounding(
+        before: Int,
+        after: Int,
+    ) = send(event(4).uint(before).uint(after))
+
+    fun done() = send(event(5).uint(serial))
 }

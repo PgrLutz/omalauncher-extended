@@ -43,6 +43,7 @@ class WaylandServer(
             Global("wl_output", 3) { c, i, v -> OutputResource(c, i, v, external = true) },
             Global("wl_seat", 5, ::SeatResource),
             Global("wl_data_device_manager", 3, ::DataDeviceManager),
+            Global("zwlr_data_control_manager_v1", 2, ::DataControlManager),
             Global("xdg_wm_base", 3, ::XdgWmBase),
             Global("zxdg_decoration_manager_v1", 1, ::DecorationManager),
             Global("zwp_text_input_manager_v3", 1, ::TextInputManager),
@@ -65,6 +66,9 @@ class WaylandServer(
 
     @Volatile
     var pendingDesktopExternal = false
+
+    val hasActiveTextInput: Boolean
+        get() = synchronized(this) { input.hasActiveTextInput }
 
     private val inputThread = Executors.newSingleThreadExecutor { Thread(it, "wl-input") }
 

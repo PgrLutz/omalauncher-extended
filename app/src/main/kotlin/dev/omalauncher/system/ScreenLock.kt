@@ -21,6 +21,7 @@ import dev.omalauncher.SpotlightOverlay
 
 class ScreenLock : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
+    private var swallowAltSpaceUp = false
 
     @MainThread
     override fun onServiceConnected() {
@@ -44,6 +45,10 @@ class ScreenLock : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (swallowAltSpaceUp && event.keyCode == KeyEvent.KEYCODE_SPACE && event.action == KeyEvent.ACTION_UP) {
+            swallowAltSpaceUp = false
+            return true
+        }
         val isAltSpace =
             event.keyCode == KeyEvent.KEYCODE_SPACE &&
                 event.isAltPressed &&
@@ -55,6 +60,7 @@ class ScreenLock : AccessibilityService() {
             return false
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            swallowAltSpaceUp = true
             val now = SystemClock.uptimeMillis()
             if (now - lastTriggerMs >= DEBOUNCE_MS) {
                 lastTriggerMs = now

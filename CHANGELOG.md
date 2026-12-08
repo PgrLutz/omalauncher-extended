@@ -6,6 +6,30 @@ Dates are when the build was uploaded to Play.
 
 ## Unreleased
 
+## 1.17.0-ext.3 (versionCode 69) – 2026-12-08
+
+- **Gboard hardware shortcuts, dictation, and Wayland IME bridge (no root needed):**
+  - `Ctrl+Alt+K` attaches/detaches Gboard quietly (`attachQuiet`) so `Alt+V` clipboard, `Alt+T` translate,
+    `Alt+.` emoji, `Alt+W`, and dictation work from a physical keyboard without popping the full soft keyboard.
+  - Added outbound `zwp_text_input_v3` preedit/commit/delete + 256-character `ImeShadowBuffer` for live dictation,
+    translate, and CJK composing, plus `/run/user/0/ime.sock` (`ImeBridge`) forwarding into Omarchy Desktop (Sway).
+  - `Ctrl+Alt+I` launches Android's photo picker directly (`ImagePicker`) without needing an on-screen bar.
+  - Shared `HardwareShortcutGuard` + `ScreenLock` key-up swallowing keeps `Alt+Space` from clicking floating toolbar buttons,
+    and `Meta+/` exposes Omalauncher shortcuts in Android's shortcut helper.
+- **Native Android ↔ Sway clipboard & IME bridge (`omarchy-desktop-bridge`, no root needed):**
+  - Added `zwlr_data_control_manager_v1` (v2) to the host Wayland compositor and implemented a single-process Python
+    bridge syncing `wayland-0` ↔ `wayland-1` clipboards cleanly (SHA-256 deduplication, zero subprocess spawning) and
+    bridging IME via `zwp_input_method_v2` and `zwp_virtual_keyboard_v1` (with `python` added to desktop packages).
+- **Optional KernelSU user-mode terminals (`terminal.user-mode`, KernelSU chroot only):**
+  - Added `[terminal] user-mode` in `style.toml` and a toggle chip in Settings › Linux › KernelSU.
+  - `oma-term` runs interactive phone shells (`--shell`) and Sway terminals (`Super+Return` / `Alt+Return`) as
+    unprivileged user `alarm` (`uid=961`, avoiding Android `uid=1000`), while `Super+Shift+Return` opens root `foot`
+    and coding agents / explicit commands always remain `root`.
+  - Added `oma-elevated` (`/run/oma-elevate/sock`, `SO_PEERCRED`-verified `root:wheel` daemon with PTY + `SIGWINCH`
+    and `SCM_RIGHTS` piped execution) and thin `/usr/local/bin/sudo` + `android-su` wrappers so elevation and `yay`
+    work on Android's `nosuid` `/data` mount while narrow POSIX ACLs keep `/root/.ssh`, `/root/.gemini`, and
+    launcher sockets isolated. Safely passes through to `/usr/bin/sudo` and `foot` under unrooted PRoot.
+
 ## 1.17.0 (versionCode 53) – 2026-12-05
 
 - A double tap on home can lock the screen or open a panel, set in settings › gestures, and widgets can lock
