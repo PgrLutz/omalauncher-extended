@@ -6,6 +6,19 @@ Dates are when the build was uploaded to Play.
 
 ## Unreleased
 
+## 1.19.0-ext.1 (versionCode 71) – 2026-12-09
+
+- **Upstream sync (`1.18.0` + `1.19.0`, 30 commits from `SimonSchubert/omalauncher:main`):**
+  - Built-in `omaterminal` becomes the default for new terminal windows (`terminal.built-in = false` keeps `foot`), with animated ASCII launch splash (`torus` / ripples) morphing into the app's first screen.
+  - Added Store panel section + drawer category, panel sharing from Settings › Gestures, `home.app-animation` icon-reveal app opening option, `android.drawer`/`android.strip` icon color metadata (`color`, `hue`, `light`), lazy `Column` `scroll:`, search clear buttons, Voice keep-screen-on & selectable text, Hall of Fame pull-to-refresh, `proot` fast-lane seccomp scoping (#349), and widget idle-animation / `Input` long-press fixes (#452, #454).
+- **Universal Chromium wrapper (`oma-chromium`) & Gecko Wayland support:**
+  - Replaced personal browser assets with `/usr/local/bin/oma-chromium` supporting Chromium, Ungoogled Chromium, Brave, Vivaldi, and Google Chrome (`--software`, `--gpu`, `--gpu-full`, `OMA_CHROMIUM_*`), conditional SUID `chrome-sandbox` / `vivaldi-sandbox`, 256 MiB writable `tmpfs /dev/shm`, and `Type = Path` Pacman hook `90-oma-chrome-sandbox.hook`, plus global `MOZ_ENABLE_WAYLAND=1`.
+- **Device-agnostic KernelSU chroot GPU probing & Phantom Process Killer mitigation:**
+  - Auto-detects Mali CSF vs. non-CSF Mali vs. Adreno (`/dev/kgsl-3d0`) vs. `llvmpipe` fallback at chroot boot in `enter_chroot.sh` (`suid,dev`, 512 MiB `tmpfs /dev/shm`, `major:minor` device node refresh keeping host `/dev/dma_heap/*` at `0444`), plus opt-in `/usr/local/share/omalauncher/vulkan-override/icd.json` with AArch64 ELF `.so` validation.
+  - Disabled Android's Phantom Process Killer (`settings_enable_monitor_phantom_procs=false`, `max_phantom_processes=2147483647`) non-fatally inside `KernelSu.grantAppPrivileges()`.
+- **Stability, Files hardening & documentation:**
+  - Fixed `LinuxApps.kt` `TryExec` symlink resolution inside the guest rootfs, hardened two-pass deepest-first `Proot.ksuUnmountAll()` teardown, hardened Android ↔ Linux Files copy/cut/paste, generalized `.cache`/`Downloads` `oma` ACLs, rewrote `README.md`, and split technical docs into `docs/kernelsu.md`, `docs/devices-and-gpu.md`, and `docs/configuration.md`.
+
 ## 1.19.0 (versionCode 55) – 2026-12-08
 
 - New terminal windows open in omaterminal, the launcher's own terminal, on new and existing installs;
