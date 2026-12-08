@@ -217,12 +217,10 @@ class Proot(
             Managed.asset(context, "user/oma-sudo", File(rootfs, "usr/local/lib/oma-user/oma-sudo"), Policy.Owned, executable = true),
             Managed.asset(context, "user/oma-term", File(rootfs, "usr/local/bin/oma-term"), Policy.Owned, executable = true),
             Managed.asset(context, "user/oma-launch", File(rootfs, "usr/local/bin/oma-launch"), Policy.Owned, executable = true),
-            Managed.asset(context, "user/oma-brave-origin-nightly", File(rootfs, "usr/local/bin/oma-brave-origin-nightly"), Policy.Owned, executable = true),
-            Managed.asset(context, "user/brave-origin-nightly", File(rootfs, "usr/local/bin/brave-origin-nightly"), Policy.Owned, executable = true),
+            Managed.asset(context, "user/oma-chromium", File(rootfs, "usr/local/bin/oma-chromium"), Policy.Owned, executable = true),
             Managed.asset(context, "user/90-oma-chrome-sandbox.hook", File(rootfs, "etc/pacman.d/hooks/90-oma-chrome-sandbox.hook"), Policy.Owned),
             Managed.asset(context, "user/sudo", File(rootfs, "usr/local/bin/sudo"), Policy.Owned, executable = true),
         ) +
-            (if (File(rootfs, "opt/brave.com/brave-origin-nightly/brave-origin").isFile) listOf(Managed.asset(context, "user/brave-origin-nightly.desktop", File(rootfs, "usr/local/share/applications/brave-origin-nightly.desktop"), Policy.Owned)) else emptyList()) +
             if (fastLaneSource.isFile) listOf(Managed(fastLane, Policy.Owned) { fastLaneSource.readBytes() }) else emptyList()
 
     internal fun ensureChrootScript() = installChrootScript()

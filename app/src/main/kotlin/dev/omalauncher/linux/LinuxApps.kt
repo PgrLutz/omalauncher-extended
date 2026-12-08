@@ -42,15 +42,15 @@ fun loadLinuxApps(proot: Proot): List<LinuxApp> {
         }
         .distinctBy { it.first }
         // An entry may be a link to an absolute guest path (AUR packages link from /opt), which the host can't open.
-        .mapNotNull { (_, id, file) -> file?.takeIf { it.isFile }?.let { runCatching { parseDesktopEntry(it, id, proot.rootfs) }.getOrNull() } }
+        .mapNotNull { (_, id, file) -> file?.takeIf { it.isFile }?.let { runCatching { parseDesktopEntry(it, id, proot.guestFs) }.getOrNull() } }
         .distinctBy { it.name }
         .sortedBy { it.name.lowercase() }
 }
 
-private fun parseDesktopEntry(
+internal fun parseDesktopEntry(
     file: File,
     desktopId: String,
-    rootfs: File,
+    guestFs: GuestFs,
 ): LinuxApp? {
     var inEntry = false
     val fields = mutableMapOf<String, String>()
@@ -66,18 +66,18 @@ private fun parseDesktopEntry(
     if (fields["Type"] != "Application") return null
     if (fields["NoDisplay"] == "true" || fields["Hidden"] == "true") return null
     val tryExec = fields["TryExec"]?.trim()?.takeIf { it.isNotEmpty() }
-    if (tryExec != null && !tryExecAvailable(rootfs, tryExec)) return null
+    if (tryExec != null && !tryExecAvailable(guestFs, tryExec)) return null
     val name = fields["Name"] ?: return null
     val exec = fields["Exec"]?.replace(FIELD_CODE, "")?.trim() ?: return null
     return LinuxApp(name, exec, fields["Terminal"] == "true", desktopId, fields["StartupWMClass"], fields["Icon"])
 }
 
 private fun tryExecAvailable(
-    rootfs: File,
+    guestFs: GuestFs,
     tryExec: String,
 ): Boolean {
-    if (tryExec.startsWith("/")) return File(rootfs, tryExec.removePrefix("/")).isFile
-    return listOf("usr/local/bin", "usr/bin", "bin").any { File(rootfs, "$it/$tryExec").isFile }
+    val paths = if (tryExec.startsWith("/")) listOf(tryExec) else listOf("/usr/local/bin/$tryExec", "/usr/bin/$tryExec", "/bin/$tryExec")
+    return paths.any { path -> runCatching { guestFs.host(path).isFile }.getOrDefault(false) }
 }
 
 private val ICON_SIZES = listOf("256x256", "192x192", "128x128", "96x96", "72x72", "64x64", "48x48")

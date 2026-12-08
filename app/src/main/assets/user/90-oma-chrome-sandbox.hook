@@ -2,10 +2,15 @@
 Operation = Install
 Operation = Upgrade
 Type = Path
-Target = opt/brave.com/*/chrome-sandbox
 Target = usr/lib/chromium/chrome-sandbox
+Target = usr/lib/ungoogled-chromium/chrome-sandbox
+Target = opt/brave.com/*/chrome-sandbox
+Target = usr/lib/brave*/chrome-sandbox
+Target = opt/vivaldi*/vivaldi-sandbox
+Target = usr/lib/vivaldi*/vivaldi-sandbox
+Target = opt/google/chrome*/chrome-sandbox
 
 [Action]
-Description = Ensuring chrome-sandbox setuid permissions
+Description = Ensuring Chromium-family sandbox setuid permissions
 When = PostTransaction
-Exec = /bin/sh -c 'for sb in /opt/brave.com/*/chrome-sandbox /usr/lib/chromium/chrome-sandbox; do [ -f "$sb" ] || continue; chown root:root "$sb" && chmod 4755 "$sb"; done; true'
+Exec = /bin/sh -c 'for sb in /usr/lib/chromium/chrome-sandbox /usr/lib/ungoogled-chromium/chrome-sandbox /opt/brave.com/*/chrome-sandbox /usr/lib/brave*/chrome-sandbox /opt/vivaldi*/vivaldi-sandbox /usr/lib/vivaldi*/vivaldi-sandbox /opt/google/chrome*/chrome-sandbox; do [ -f "$sb" ] || continue; chown root:root "$sb" && chmod 4755 "$sb"; done; true'

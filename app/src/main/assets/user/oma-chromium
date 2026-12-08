@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+import glob
+import os
+import pwd
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+
+SELF_REALPATH = os.path.realpath(__file__)
+
+AUTO_ORDER = (
+    "chromium",
+    "ungoogled-chromium",
+    "brave",
+    "brave-beta",
+    "brave-nightly",
+    "brave-origin",
+    "brave-origin-nightly",
+    "vivaldi",
+    "vivaldi-snapshot",
+    "google-chrome",
+)
+
+BROWSERS = {
+    "chromium": {
+        "paths": ["/usr/lib/chromium/chromium", "/usr/bin/chromium"],
+        "flags_file": "chromium-flags.conf",
+        "env_vars": ("CHROMIUM_FLAGS",),
+        "default_data_dir": None,
+    },
+    "ungoogled-chromium": {
+        "paths": ["/usr/lib/ungoogled-chromium/chromium", "/usr/bin/ungoogled-chromium"],
+        "flags_file": "ungoogled-chromium-flags.conf",
+        "env_vars": ("CHROMIUM_FLAGS",),
+        "default_data_dir": None,
+    },
+    "brave": {
+        "paths": ["/opt/brave.com/brave/brave-browser", "/usr/lib/brave-bin/brave", "/usr/bin/brave"],
+        "flags_file": "brave-flags.conf",
+        "env_vars": ("BRAVE_FLAGS",),
+        "default_data_dir": None,
+    },
+    "brave-beta": {
+        "paths": ["/opt/brave.com/brave-beta/brave-browser-beta", "/usr/bin/brave-beta"],
+        "flags_file": "brave-beta-flags.conf",
+        "env_vars": ("BRAVE_FLAGS",),
+        "default_data_dir": None,
+    },
+    "brave-nightly": {
+        "paths": ["/opt/brave.com/brave-nightly/brave-browser-nightly", "/usr/bin/brave-nightly"],
+        "flags_file": "brave-nightly-flags.conf",
+        "env_vars": ("BRAVE_FLAGS",),
+        "default_data_dir": None,
+    },
+    "brave-origin": {
+        "paths": ["/opt/brave.com/brave-origin/brave-origin", "/usr/bin/brave-origin"],
+        "flags_file": "brave-origin-flags.conf",
+        "env_vars": ("BRAVE_FLAGS",),
+        "default_data_dir": ("BraveSoftware", "Brave-Origin"),
+    },
+    "brave-origin-nightly": {
+        "paths": ["/opt/brave.com/brave-origin-nightly/brave-origin", "/usr/bin/brave-origin-nightly"],
+        "flags_file": "brave-origin-nightly-flags.conf",
+        "env_vars": ("BRAVE_FLAGS",),
+        "default_data_dir": ("BraveSoftware", "Brave-Origin-Nightly"),
+    },
+    "vivaldi": {
+        "paths": ["/opt/vivaldi/vivaldi", "/usr/lib/vivaldi/vivaldi", "/usr/bin/vivaldi-stable", "/usr/bin/vivaldi"],
+        "flags_file": "vivaldi-flags.conf",
+        "env_vars": ("VIVALDI_FLAGS",),
+        "default_data_dir": None,
+    },
+    "vivaldi-snapshot": {
+        "paths": ["/opt/vivaldi-snapshot/vivaldi-snapshot", "/usr/lib/vivaldi-snapshot/vivaldi-snapshot", "/usr/bin/vivaldi-snapshot"],
+        "flags_file": "vivaldi-snapshot-flags.conf",
+        "env_vars": ("VIVALDI_FLAGS",),
+        "default_data_dir": None,
+    },
+    "google-chrome": {
+        "paths": ["/opt/google/chrome/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome"],
+        "flags_file": "chrome-flags.conf",
+        "env_vars": ("CHROME_FLAGS",),
+        "default_data_dir": None,
+    },
+    "google-chrome-stable": {
+        "paths": ["/opt/google/chrome/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome"],
+        "flags_file": "chrome-flags.conf",
+        "env_vars": ("CHROME_FLAGS",),
+        "default_data_dir": None,
+    },
+}
+
+
+def is_socket(path):
+    try:
+        return stat.S_ISSOCK(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def symlink_socket(src, dst, uid):
+    if not is_socket(src):
+        return
+    try:
+        if os.path.lexists(dst):
+            os.unlink(dst)
+        os.symlink(src, dst)
+        os.lchown(dst, uid, uid)
+    except OSError:
+        pass
+
+
+def prepare_oma_runtime(oma_uid):
+    src_dir = "/run/user/0"
+    dst_dir = f"/run/user/{oma_uid}"
+    os.makedirs(dst_dir, mode=0o700, exist_ok=True)
+    os.chown(dst_dir, oma_uid, oma_uid)
+    os.chmod(dst_dir, 0o700)
+    subprocess.run(["setfacl", "-b", dst_dir], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    wl_sock = os.path.join(
+        os.environ.get("XDG_RUNTIME_DIR") or src_dir,
+        os.environ.get("WAYLAND_DISPLAY") or "wayland-0",
+    )
+    if is_socket(wl_sock):
+        try:
+            if os.stat(wl_sock).st_uid == 0:
+                res = subprocess.run(
+                    ["setfacl", "-m", f"u:{oma_uid}:rw", wl_sock],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                if res.returncode != 0:
+                    os.chmod(wl_sock, 0o666)
+        except OSError:
+            pass
+
+    for pattern in ("wayland-*", "pipewire-*", "bus", "sway-ipc.*.sock"):
+        for sock_path in glob.glob(os.path.join(src_dir, pattern)):
+            if sock_path.endswith(".lock"):
+                continue
+            symlink_socket(sock_path, os.path.join(dst_dir, os.path.basename(sock_path)), oma_uid)
+
+    if is_socket(wl_sock) and not wl_sock.startswith(src_dir + "/"):
+        symlink_socket(wl_sock, os.path.join(dst_dir, os.path.basename(wl_sock)), oma_uid)
+
+    pulse_sock = os.path.join(src_dir, "pulse", "native")
+    if is_socket(pulse_sock):
+        pulse_dir = os.path.join(dst_dir, "pulse")
+        os.makedirs(pulse_dir, mode=0o700, exist_ok=True)
+        os.chown(pulse_dir, oma_uid, oma_uid)
+        os.chmod(pulse_dir, 0o700)
+        symlink_socket(pulse_sock, os.path.join(pulse_dir, "native"), oma_uid)
+
+    return dst_dir
+
+
+def is_runnable(path):
+    if not path or not os.path.isfile(path) or not os.access(path, os.X_OK):
+        return False
+    try:
+        if os.path.realpath(path) == SELF_REALPATH:
+            return False
+    except OSError:
+        pass
+    if os.path.basename(path) == "chromium" and os.path.basename(os.path.dirname(path)) == "bin":
+        lib_dir = os.path.join(os.path.dirname(os.path.dirname(path)), "lib", "chromium")
+        if os.path.isdir(lib_dir) and not os.path.isfile(os.path.join(lib_dir, "chromium")):
+            return False
+    return True
+
+
+def spec_for_binary(path):
+    base = os.path.basename(path)
+    norm = os.path.abspath(path)
+    for name, spec in BROWSERS.items():
+        if norm in spec["paths"] or path in spec["paths"] or base == name:
+            return name, spec
+    return base, {
+        "paths": [path],
+        "flags_file": f"{base}-flags.conf",
+        "env_vars": ("CHROMIUM_FLAGS",),
+        "default_data_dir": None,
+    }
+
+
+def first_runnable(name):
+    spec = BROWSERS.get(name)
+    if spec:
+        for cand in spec["paths"]:
+            if is_runnable(cand):
+                return cand
+    found = shutil.which(name)
+    if found and is_runnable(found):
+        return found
+    return None
+
+
+def resolve_browser(argv, environ=None):
+    env = os.environ if environ is None else environ
+    remaining = list(argv)
+
+    if remaining:
+        first = remaining[0]
+        if first in BROWSERS:
+            resolved = first_runnable(first)
+            if not resolved:
+                raise FileNotFoundError(f"oma-chromium: browser '{first}' is not installed")
+            return first, BROWSERS[first], resolved, remaining[1:]
+        if not first.startswith("-") and "://" not in first and "/" in first and is_runnable(first):
+            name, spec = spec_for_binary(first)
+            return name, spec, first, remaining[1:]
+
+    explicit_bin = env.get("OMA_CHROMIUM_BIN", "").strip()
+    if explicit_bin:
+        if not is_runnable(explicit_bin):
+            raise FileNotFoundError(f"oma-chromium: OMA_CHROMIUM_BIN not executable: {explicit_bin}")
+        name, spec = spec_for_binary(explicit_bin)
+        return name, spec, explicit_bin, remaining
+
+    configured_name = env.get("OMA_CHROMIUM_BROWSER", "").strip()
+    if configured_name:
+        resolved = first_runnable(configured_name)
+        if not resolved:
+            raise FileNotFoundError(f"oma-chromium: OMA_CHROMIUM_BROWSER '{configured_name}' is not installed")
+        spec = BROWSERS.get(configured_name) or spec_for_binary(resolved)[1]
+        return configured_name, spec, resolved, remaining
+
+    for name in AUTO_ORDER:
+        resolved = first_runnable(name)
+        if resolved:
+            return name, BROWSERS[name], resolved, remaining
+
+    raise FileNotFoundError("oma-chromium: no Chromium-family browser found (tried chromium, brave, vivaldi, google-chrome)")
+
+
+def sandbox_candidates(real):
+    candidates = []
+    seen = set()
+    real_resolved = os.path.realpath(real)
+    for base_dir in (os.path.dirname(real_resolved), os.path.dirname(os.path.abspath(real))):
+        for sb_name in ("chrome-sandbox", "vivaldi-sandbox"):
+            p = os.path.join(base_dir, sb_name)
+            if p not in seen:
+                seen.add(p)
+                candidates.append(p)
+    base_name = os.path.basename(real)
+    if base_name in ("chromium", "ungoogled-chromium"):
+        p = f"/usr/lib/{base_name}/chrome-sandbox"
+        if p not in seen:
+            candidates.append(p)
+    return candidates
+
+
+def can_use_suid_sandbox(real, environ=None):
+    env = os.environ if environ is None else environ
+    if env.get("OMALAUNCHER_ROOT") != "ksu":
+        return False
+    if os.geteuid() == 0:
+        return False
+    if env.get("OMA_CHROMIUM_NO_SANDBOX") == "1":
+        return False
+    for sandbox in sandbox_candidates(real):
+        try:
+            st = os.stat(sandbox)
+            vfs = os.statvfs(sandbox)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        if st.st_uid != 0 or stat.S_IMODE(st.st_mode) != 0o4755:
+            return False
+        st_nosuid = getattr(os, "ST_NOSUID", 2)
+        if vfs.f_flag & st_nosuid:
+            return False
+        return True
+    return False
+
+
+def is_tmpfs_mount(path):
+    fstype = None
+    try:
+        with open("/proc/self/mountinfo", "r", encoding="utf-8") as fh:
+            for line in fh:
+                sep = line.find(" - ")
+                if sep < 0:
+                    continue
+                left = line[:sep].split()
+                right = line[sep + 3 :].split()
+                if len(left) >= 5 and len(right) >= 1 and left[4] == path:
+                    fstype = right[0]
+    except OSError:
+        pass
+    if fstype is not None:
+        return fstype == "tmpfs"
+    try:
+        with open("/proc/mounts", "r", encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 3 and parts[1] == path:
+                    fstype = parts[2]
+    except OSError:
+        pass
+    return fstype == "tmpfs"
+
+
+def has_usable_dev_shm(min_bytes=256 * 1024 * 1024):
+    path = "/dev/shm"
+    if not os.path.isdir(path) or not is_tmpfs_mount(path):
+        return False
+    if not os.access(path, os.W_OK | os.X_OK):
+        return False
+    try:
+        vfs = os.statvfs(path)
+    except OSError:
+        return False
+    block_size = vfs.f_frsize or vfs.f_bsize
+    return (vfs.f_blocks * block_size) >= min_bytes
+
+
+def maybe_drop_to_oma(environ=None):
+    env = os.environ if environ is None else environ
+    if env.get("OMALAUNCHER_ROOT") != "ksu":
+        return
+    if os.geteuid() != 0 or env.get("HOME") != "/root":
+        return
+    if env.get("OMA_CHROMIUM_NO_DROP") == "1":
+        return
+    if not os.access("/usr/bin/setpriv", os.X_OK):
+        return
+    try:
+        pw = pwd.getpwnam("oma")
+    except KeyError:
+        return
+    oma_uid = pw.pw_uid
+    if oma_uid <= 0:
+        return
+    dst_dir = prepare_oma_runtime(oma_uid)
+    env["XDG_RUNTIME_DIR"] = dst_dir
+    env["USER"] = "oma"
+    env["LOGNAME"] = "oma"
+    self_path = os.path.abspath(__file__)
+    os.execv(
+        "/usr/bin/setpriv",
+        [
+            "/usr/bin/setpriv",
+            f"--reuid={oma_uid}",
+            f"--regid={oma_uid}",
+            f"--groups={oma_uid},3003,1023",
+            "--",
+            self_path,
+            *sys.argv[1:],
+        ],
+    )
+
+
+def strip_gpu_switches(tokens, mode):
+    out = []
+    double_dash = False
+    for tok in tokens:
+        if not double_dash:
+            if tok == "--":
+                double_dash = True
+                out.append(tok)
+                continue
+            if tok == "--gpu":
+                mode = "gpu"
+                continue
+            if tok == "--gpu-full":
+                mode = "gpu-full"
+                continue
+            if tok == "--software":
+                mode = "software"
+                continue
+        out.append(tok)
+    return out, mode
+
+
+def load_configured_args(xdg_config, flags_file_name, extra_env_vars=(), environ=None):
+    env = os.environ if environ is None else environ
+    configured = []
+    seen_files = set()
+    for fname in ("oma-chromium-flags.conf", flags_file_name):
+        if not fname or fname in seen_files:
+            continue
+        seen_files.add(fname)
+        flags_file = os.path.join(xdg_config, fname)
+        if os.path.isfile(flags_file):
+            try:
+                with open(flags_file, "r", encoding="utf-8") as fh:
+                    configured.extend(shlex.split(fh.read(), comments=True, posix=True))
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"invalid flags in {flags_file}: {exc}") from exc
+
+    seen_envs = []
+    for env_name in ("OMA_CHROMIUM_FLAGS", *extra_env_vars, "FLAG"):
+        if env_name not in seen_envs:
+            seen_envs.append(env_name)
+    for env_name in seen_envs:
+        raw = env.get(env_name, "")
+        if not raw.strip():
+            continue
+        try:
+            configured.extend(shlex.split(raw, posix=True))
+        except ValueError as exc:
+            raise ValueError(f"invalid flags in {env_name}: {exc}") from exc
+
+    return configured
+
+
+def build_launch_plan(spec, real, remaining_args, environ=None, suid_sandbox=None, dev_shm_ok=None):
+    env = os.environ if environ is None else environ
+    home = env.get("HOME") or os.path.expanduser("~")
+    xdg_config = env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+
+    mode = "gpu" if env.get("OMA_CHROMIUM_GPU") == "1" else "software"
+    raw_configured = load_configured_args(xdg_config, spec["flags_file"], spec["env_vars"], env)
+    configured_args, mode = strip_gpu_switches(raw_configured, mode)
+    caller_args, mode = strip_gpu_switches(remaining_args, mode)
+
+    env_updates = {}
+    has_user_data_dir = any(
+        arg == "--user-data-dir" or arg.startswith("--user-data-dir=")
+        for arg in (*configured_args, *caller_args)
+    )
+    default_data_dir = spec.get("default_data_dir")
+    if default_data_dir and not has_user_data_dir and not env.get("CHROME_USER_DATA_DIR"):
+        env_updates["CHROME_USER_DATA_DIR"] = os.path.join(xdg_config, *default_data_dir)
+
+    base_flags = [
+        "--ozone-platform=wayland",
+        "--enable-wayland-ime",
+        "--enable-features=UseOzonePlatform,WaylandWindowDecorations",
+        "--js-flags=--max-old-space-size=1024",
+    ]
+    all_user_args = (*configured_args, *caller_args)
+    has_no_sandbox = "--no-sandbox" in all_user_args
+    suid_ok = can_use_suid_sandbox(real, env) if suid_sandbox is None else suid_sandbox
+    use_no_sandbox = has_no_sandbox or not suid_ok
+
+    sandbox_flags = []
+    if not has_no_sandbox and use_no_sandbox:
+        sandbox_flags.append("--no-sandbox")
+    need_disable_gpu_sandbox = use_no_sandbox or (
+        mode in ("gpu", "gpu-full") and env.get("OMA_CHROMIUM_GPU_SANDBOX") != "1"
+    )
+    if need_disable_gpu_sandbox and "--disable-gpu-sandbox" not in all_user_args:
+        sandbox_flags.append("--disable-gpu-sandbox")
+
+    shm_flags = []
+    shm_ok = has_usable_dev_shm() if dev_shm_ok is None else dev_shm_ok
+    if "--disable-dev-shm-usage" not in all_user_args and not shm_ok:
+        shm_flags.append("--disable-dev-shm-usage")
+
+    if mode == "gpu":
+        gpu_flags = [
+            "--use-gl=angle",
+            "--use-angle=vulkan",
+            "--disable-features=Vulkan,SkiaGraphite",
+            "--disable-gpu-compositing",
+        ]
+    elif mode == "gpu-full":
+        gpu_flags = [
+            "--use-gl=angle",
+            "--use-angle=vulkan",
+            "--disable-features=Vulkan,SkiaGraphite",
+        ]
+    else:
+        gpu_flags = ["--disable-gpu"]
+
+    argv = [real, *sandbox_flags, *shm_flags, *base_flags, *gpu_flags, *configured_args, *caller_args]
+    return argv, env_updates
+
+
+def main():
+    try:
+        _name, spec, real, remaining = resolve_browser(sys.argv[1:])
+    except FileNotFoundError as exc:
+        sys.stderr.write(f"{exc}\n")
+        sys.exit(127)
+
+    if any(arg in ("--version", "-version") for arg in remaining):
+        os.execv(real, [real, "--version"])
+
+    maybe_drop_to_oma()
+
+    try:
+        argv, env_updates = build_launch_plan(spec, real, remaining)
+    except ValueError as exc:
+        sys.stderr.write(f"oma-chromium: {exc}\n")
+        sys.exit(2)
+
+    for key, val in env_updates.items():
+        os.environ[key] = val
+
+    os.execv(real, argv)
+
+
+if __name__ == "__main__":
+    main()

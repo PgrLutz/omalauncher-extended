@@ -1,6 +1,7 @@
 #!/bin/sh
 set -u
 umask 0002
+export MOZ_ENABLE_WAYLAND=1
 
 if [ "$#" -eq 0 ]; then
   exit 2

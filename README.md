@@ -1,105 +1,80 @@
 # Omalauncher Extended
 
-Omalauncher Extended is a fork of [SimonSchubert/omalauncher](https://github.com/SimonSchubert/omalauncher), an Android home launcher with an integrated Arch Linux environment. It adds native Android home widgets, HDMI and on-phone Sway desktop mode, global Spotlight, home customization and backups, Gboard hardware-keyboard integration, safer Linux/Android file transfers, `omalauncher-mcp`, and optional KernelSU root chroot support.
+A fork of [SimonSchubert/omalauncher](https://github.com/SimonSchubert/omalauncher) — an Android home launcher with an integrated Arch Linux environment — adding native Android widgets, HDMI and on-phone Sway desktop mode, global Spotlight, expanded customization and backups, hardware-keyboard Gboard integration, and optional KernelSU root chroot support.
 
-> **Compatibility:** Tested only on a Google Pixel 8 Pro (Tensor G3 / Mali-G715). Intended for Pixel devices and not guaranteed to work on other phones.
+Most features work on any modern ARM64 Android device without root. Pixel devices with Mali GPUs receive out-of-the-box hardware-accelerated Linux graphics under KernelSU, and the graphics/chroot layers are structured so other devices can be added cleanly.
+
+## Compatibility
+
+| Tier | Target Devices | Requirements | Status |
+|---|---|---|---|
+| **Unrooted (PRoot)** | Any ARM64 Android device | Stock Android | Supported — all launcher, widget, Spotlight, backup, Files, and desktop mode features work. |
+| **Rooted Chroot (KernelSU)** | Any ARM64 Android device | KernelSU (`Default` profile, `su --mount-master`) | Supported — native Arch Linux chroot, snapshots, user-mode terminals, root gestures, and host CLI. |
+| **Hardware Linux GPU** | Pixel Tensor G1–G4 (Mali) | KernelSU + PanVK ICD | Verified on Pixel 8 Pro (Mali-G715); other Mali Pixels auto-detect with safe software fallback. |
+| **Other GPUs (Adreno / PowerVR)** | Snapdragon, Pixel 10+, etc. | KernelSU or PRoot | Runs on software rendering by default; supports custom Vulkan ICD overrides for device bring-up. |
 
 ## Installation & Upgrading
 
-Prebuilt APKs (`omalauncher-extended.apk`) are published on [GitHub Releases](https://github.com/TRESPSSR/omalauncher-extended/releases).
+Prebuilt APKs (`omalauncher-extended.apk`) are available on [GitHub Releases](https://github.com/TRESPSSR/omalauncher-extended/releases).
 
-* **Versioning:** Tags follow `<upstream>-ext.<n>` (for example, `1.17.0-ext.3` is Omalauncher `1.17.0` plus extended build `3`).
-* **Package ID:** Uses upstream's `dev.omalauncher` ID so in-place upgrades keep your home layout, widgets, themes, and Arch Linux environment. Switching between forks requires either a matching signing key or a clean install.
-* **Stripped permissions:** `READ_SMS`, `SEND_SMS`, `READ_CALL_LOG`, and `WRITE_CALL_LOG` are removed from both `ksu` and `foss` builds.
-* **Optional root setup:** All unrooted features work in PRoot mode. To enable KernelSU features, grant root in KernelSU Manager using the **Default** profile (`su --mount-master`).
+* **Versioning:** Releases follow `<upstream>-ext.<n>` (for example, `1.17.0-ext.3` tracks Omalauncher `1.17.0`, extended build `3`).
+* **Upgrading:** Uses upstream's `dev.omalauncher` package ID so in-place updates preserve your layout, widgets, themes, and Arch Linux rootfs. Moving between forks requires either a matching signing key or a clean install.
+* **Permissions:** `READ_SMS`, `SEND_SMS`, `READ_CALL_LOG`, and `WRITE_CALL_LOG` are stripped from both `ksu` and `foss` builds. The optional Accessibility service is used only for global `Alt+Space` and double-tap screen lock and does not read screen content.
 
-## Features (Unrooted / PRoot)
+## Features
 
-Everything in this section works on stock, unrooted Android.
+All features below work on unrooted Android in PRoot mode unless marked as KernelSU-only.
 
-### Native Android Home Widgets
-* Add standard Android app widgets directly onto the home screen grid from the built-in widget picker.
-* Uses an on-demand `AppWidgetHost` on unrooted Android (standard Android bind prompt); when KernelSU root is active, binds widgets silently without prompting.
-* Preserves Android widget placements across backup export/import and rebinds them on restore.
+### Launcher, Widgets & Customization
+* **Native Android widgets:** Place standard Android app widgets directly on the home grid from the built-in picker, with backup and rebind support.
+* **Universal search & global Spotlight:** Search Android apps, Linux desktop apps, open Linux windows, Android Settings, contacts, calendar, files, calculator, URLs, and web search from the drawer or from any app via `Alt+Space`.
+* **Home & gesture customization:** Multi-finger and expanded gestures (`gestures.*`), icon shapes/scaling/monochrome/tinting/labels (`icons.*`), movable/resizable search bar and recents strip (`bar.*`, `recents.*`), pinned/hidden apps, and scrollable home folders.
+* **Backups & Quick Settings:** Export/import full `.zip` backups (styles, widgets, themes, backgrounds, layout, preferences) from Settings, plus Android Quick Settings tiles for **Linux**, **Terminal**, and **Spotlight**.
 
-### Universal Search & Global Spotlight
-* **Universal drawer (`drawer.owl`) & search-first bar:** Searches Android and Linux apps, open Linux windows (`android.windows`), Android Settings screens, contacts, calendar, calculator, URLs, packages, files, web search, and coding agents; pressing Enter opens the top match. Empty prompt bars show quick Google Search and Voice Search buttons (`bar.search-actions`).
-* **Global `Alt+Space` Spotlight:** Press `Alt+Space` from any app to open a floating overlay (`SpotlightOverlay`), falling back to `SpotlightActivity`. Shares one Accessibility service with double-tap screen lock and does not read screen content.
-* **Unified app launching (`/usr/local/bin/oma-launch`):** Shared by Spotlight and Sway's `fuzzel` menu so apps launch consistently in both modes (direct pass-through under PRoot; under KernelSU, drops GUI apps to `oma`, routes plain `foot` to `oma-term`, and keeps `Terminal=true` TUI apps on `root`).
+### Desktop Mode, Input & Files
+* **HDMI & on-phone Sway desktop:** Run a full Sway + Waybar tiling session with live Omarchy theme sync or individual resizable Linux GUI windows on an external monitor or the phone screen, with automatic refresh-rate selection, fractional scaling (`desktop.scale`), display-aware routing, and optional auto-start on HDMI plug-in (`desktop.auto-start`).
+* **Hardware keyboard & Gboard integration:** Quietly attach Gboard (`Ctrl+Alt+K`) without raising the on-screen keyboard so shortcuts (`Alt+V`, `Alt+T`, `Alt+.`, `Alt+W`) and voice dictation work inside Linux apps, plus direct photo-picker image import (`Ctrl+Alt+I`) and Android `Super+/` shortcut discovery.
+* **Terminal & clipboard:** Bidirectional Android ↔ Sway clipboard sync, mouse wheel and drag selection, keyboard copy/paste, and terminal zoom.
+* **Safer Files manager:** Copy, cut, and paste between Android Phone Storage (SAF) and Linux directories with atomic writes, automatic rollback on cut failure, duplicate-tap guards, and clipboard retention on error.
+* **Coding agents & MCP:** Built-in `omalauncher-mcp` server pre-registered for Claude Code, Codex, OpenCode, and Antigravity (14 tools covering widgets, layout, themes, styles, apps, and notifications) plus interactive Allow/Deny agent notifications (`agents.status-notifications`).
 
-### Home Screen Customization, Gestures, Backups & Quick Settings
-* **Backup & restore:** Export and import `.zip` archives from Settings covering styles, widgets, widget state, themes, backgrounds, home layout, preferences, and Android widget bindings.
-* **Multi-finger & expanded gestures (`gestures.*`):** Adds two-finger swipe up/down and pinch in/out, and expands swipe-down and double-tap with search, quick settings, notifications, pages, settings, or custom `.owl` panels (plus KernelSU-only sleep, screenshot, and power menu).
-* **Extended icon styling (`icons.*`):** Per-drawer icon mode, icon shapes, home icon scale, adaptive icon backdrop toggle, grayscale, color tint, and home/drawer label visibility.
-* **Prompt bar, recents & folders (`bar.*`, `recents.*`, `drawer.keyboard`):** Move and resize the search bar and recents strip, toggle automatic drawer keyboard opening, pin or hide apps on home and recents, and scroll open folders clear of the bar and recents strip.
-* **Quick Settings tiles & `.owl` sources:** Adds **Linux**, **Terminal**, and **Spotlight** tiles to Android's Quick Settings shade, plus `android.steps` (daily step log) and `android.windows` (active Linux/terminal windows) data sources.
+### Optional KernelSU Root Mode
+Enabled automatically when root is granted in KernelSU Manager (`Default` profile, `su --mount-master`):
 
-### Desktop Mode (HDMI & On-Phone)
-* Launch a full Sway + Waybar tiling desktop with live Omarchy theme sync, or open individual resizable Linux GUI windows on an external monitor or the phone screen.
-* Selects the highest supported external monitor refresh rate automatically, hides duplicate Android pointer cursors, and supports auto or custom fractional scaling (`desktop.scale`).
-* Display-aware app routing keeps HDMI launches on HDMI and phone launches on the phone.
-* Supports automatic launch on HDMI connect (`desktop.auto-start`), CLI control via `omalauncher desktop`, and `/usr/local/share/applications` `.desktop` scanning with `TryExec` filtering.
+* **Native Arch Linux chroot:** Replaces PRoot with a real root chroot (`OMALAUNCHER_ROOT=ksu`), exposing `/dev/kvm`, `/dev/vhost-vsock`, `/dev/fuse`, `/dev/tun`, loop devices, and USB OTG, alongside `android-su`, hardware telemetry, and in-place Linux restarts.
+* **Privilege separation & browser sandboxing:** Launches GUI apps as an unprivileged user (`oma`), mounts the chroot `suid,dev` with `tmpfs /dev/shm` so Chromium-based browsers run with SUID `chrome-sandbox` and Seccomp-BPF (no `--no-sandbox` required), and sets native Wayland defaults for Gecko browsers (Firefox, Zen).
+* **Hardware GPU acceleration:** Provisions private GPU/DMA-heap device nodes without altering Android host permissions, auto-detects Mali PanVK where available, and falls back cleanly to software rendering on unsupported hardware.
+* **User-mode terminals (`terminal.user-mode`):** Opens standard phone and Sway terminals as unprivileged user `alarm` with bridged `sudo`/`yay`/`android-su`, keeping `Super+Shift+Return` for root and isolating sensitive root paths.
+* **Snapshots, root gestures & host CLI:** Automatic pre-`pacman` and manual Arch Linux snapshots with rollback (`snapshots.*`), screen-off sleep (keeping fingerprint unlock), screenshot, power menu, window-limit overrides (`desktop.max-tasks`), silent widget binding, in-app OTA updates, and `omalauncher` host CLI controls.
 
-### Hardware Keyboard, Gboard IME & Terminal Input
-* **Quiet Gboard attach (`Ctrl+Alt+K`):** Attaches Gboard without raising the on-screen keyboard so hardware shortcuts (`Alt+V`, `Alt+T`, `Alt+.`, `Alt+W`) and voice dictation work inside Linux windows and Sway (`omarchy-desktop-bridge`).
-* **Direct image import (`Ctrl+Alt+I`):** Inserts images via the Android photo picker.
-* **Shortcut discovery (`Super+/`):** Registers Omalauncher bindings in Android's Keyboard Shortcuts sheet under **App shortcuts**.
-* **Terminal & clipboard:** Bidirectional Android ↔ Sway clipboard sync (`zwlr_data_control_manager_v1`), scroll wheel, left-click drag selection, keyboard copy/paste (`Ctrl+Shift+C` / `Ctrl+Shift+V`), and zoom (`Ctrl++` / `Ctrl+-` / `Ctrl+0`).
-
-### Files Manager (Android ↔ Linux)
-* Copy, cut, and paste between Android Phone Storage (SAF) and Linux directories.
-* Uses atomic temporary writes (`.copy-*.part`), rolls back if post-copy cut deletion fails, uses SAF `moveDocument` when possible, locks against duplicate paste taps, and keeps clipboard state on error.
-
-### Coding Agents & Launcher MCP (`omalauncher-mcp`)
-* Built-in `omalauncher-mcp` server pre-registered globally for Antigravity (`agy`), Claude Code, Codex, and OpenCode, exposing 14 tools for widgets, home layout, pages, themes, style, apps, and notifications.
-* Android notifications for active coding agent sessions with Allow/Deny permission actions (`agents.status-notifications`).
-
-## Optional KernelSU Root Features
-
-Enabled automatically when root is granted via KernelSU Manager (`Default` profile, `su --mount-master`):
-
-### Real Arch Linux Chroot & Hardware Access
-* Runs Arch Linux directly in a root chroot (`OMALAUNCHER_ROOT=ksu`) instead of PRoot, with `/usr/local/bin/android-su` for host commands, physical signal/thermal telemetry, in-place Linux restarts from Settings, and reliable AUR/`yay` builds.
-* Exposes `/dev/kvm`, `/dev/vhost-vsock`, `/dev/fuse`, `/dev/tun` (`/dev/net/tun`), loop devices, and live `/dev/bus` USB OTG inside the chroot.
-
-### User Separation, Browser Sandboxing & GPU Acceleration
-* **Privilege separation:** GUI apps run as unprivileged user `oma` (`HOME=/root`) with `0700 /run/user/<uid>` runtime directories and POSIX default ACLs on shared caches and `Downloads`.
-* **Browser sandboxing:** Self-binds and remounts the chroot rootfs `suid,dev` and mounts `/dev/shm` as `tmpfs`, enabling SUID `chrome-sandbox` (`4755`) and Seccomp-BPF without `--no-sandbox`. A `Type = Path` Pacman hook (`/etc/pacman.d/hooks/90-oma-chrome-sandbox.hook`) restores sandbox permissions after Brave or Chromium upgrades.
-* **Mali / PanVK GPU provisioning:** Refreshes private `/dev/mali0`, `/dev/kgsl-3d0`, and `/dev/dma_heap/*` character nodes on every chroot start (`0666` on private `system` and `system-uncached`, leaving host `/dev/dma_heap/*` untouched at `0444`).
-* **Brave launcher (`oma-brave-origin-nightly`):** Defaults to `--disable-gpu` and applies `--no-sandbox`, `--disable-gpu-sandbox`, and `--disable-dev-shm-usage` conditionally (omitting `--disable-dev-shm-usage` when writable `tmpfs` `/dev/shm` is at least 256 MiB):
-
-| Flag / Env Var | Effect |
-|---|---|
-| `--software` (default) | Software rendering (`--disable-gpu`) |
-| `--gpu` / `OMA_BRAVE_GPU=1` | ANGLE-Vulkan with `--disable-gpu-compositing` |
-| `--gpu-full` | Full ANGLE-Vulkan GPU compositing |
-| `OMA_BRAVE_NO_SANDBOX=1` | Force `--no-sandbox` (also applied automatically in PRoot / `nosuid`) |
-| `OMA_BRAVE_GPU_SANDBOX=1` | Keep GPU sandbox enabled when testing `--gpu` modes |
-
-### User-Mode Interactive Terminals
-* Toggleable in **Settings › Linux › KernelSU** (`terminal.user-mode`, or `[terminal] user-mode = true` in `style.toml`).
-* Opens interactive phone and Sway terminals (`Super+Return` / `Alt+Return`) as unprivileged user `alarm`, with passwordless `sudo`, `android-su`, and `yay` bridged through `oma-elevated` (`/run/oma-elevate/sock`).
-* Reserves `Super+Shift+Return` / `Alt+Shift+Return` for root `foot`, keeps `Terminal=true` TUI apps and coding agents (`agy`, `claude`, `codex`, `opencode`) on root, and isolates `/root/.ssh`, `/root/.gemini`, and launcher control sockets.
-
-### Snapshots, Root Gestures & Host CLI
-* **Snapshots (`snapshots.*`):** Root-native Arch Linux snapshots triggered automatically before `pacman` updates or manually from Settings, with configurable retention, optional `/root` and `/home` inclusion, and rollback.
-* **Root gestures, window limit & app controls:** Screen-off `sleep` (preserving fingerprint unlock), `screenshot`, `power-menu`, `desktop.max-tasks` override (`persist.wm.debug.desktop_max_task_limit`), silent Android widget binding, and drawer/recents long-press `force stop` / `freeze` actions.
-* **Host CLI & OTA:** `omalauncher` root subcommands (`install`, `uninstall`, `forcestop`, `freeze`, `unfreeze`, `toggle`, `root`) and in-app self-update installation from Settings.
+See [docs/kernelsu.md](docs/kernelsu.md), [docs/devices-and-gpu.md](docs/devices-and-gpu.md), and [docs/configuration.md](docs/configuration.md) for architecture details, browser GPU toggles, and the full `style.toml` reference.
 
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
 |---|---|
-| `Alt+Space` | Open or close Spotlight / Sway app launcher |
+| `Alt+Space` | Toggle Spotlight / Sway app launcher |
 | `Ctrl+Alt+K` | Quietly attach or hide Gboard (`Alt+V`, `Alt+T`, `Alt+.`, `Alt+W`, dictation) |
 | `Ctrl+Alt+I` | Import image via Android photo picker |
 | `Super+Return` / `Alt+Return` | Open terminal (`alarm` when KernelSU user mode is enabled) |
 | `Super+Shift+Return` / `Alt+Shift+Return` | Open root terminal |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste in terminal |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Terminal zoom in / out / reset |
-| `Super+/` | Open Android Keyboard Shortcuts sheet (entries under **App shortcuts**) |
+| `Super+/` | Open Android Keyboard Shortcuts sheet (under **App shortcuts**) |
 
-## Building from Source
+## Building, Developing & Forking
+
+### Repository Layout
+
+| Path | Purpose |
+|---|---|
+| `app/` | Android launcher app (Kotlin/Compose), KernelSU/PRoot lifecycle, and Linux guest assets (`app/src/main/assets/`) |
+| `owl/` | `.owl` widget runtime and unit tests |
+| `patches/proot/` | Upstream and local PRoot patches |
+| `scripts/` | Developer helper scripts (`scripts/dev.sh`) |
+| `docs/` | Architecture, configuration, and device bring-up documentation |
+
+### Build & Test
 
 Requires the Android SDK and Gradle toolchain:
 
@@ -107,6 +82,12 @@ Requires the Android SDK and Gradle toolchain:
 ./gradlew :owl:test :app:testKsuDebugUnitTest :app:assembleKsuRelease
 ```
 
-## License & Upstream
+### Adapting or Forking for Other Devices
 
-Forked from [SimonSchubert/omalauncher](https://github.com/SimonSchubert/omalauncher). See [LICENSE](LICENSE), [THIRD_PARTY.md](THIRD_PARTY.md), and [CHANGELOG.md](CHANGELOG.md) for licensing, third-party components, and release history.
+* **Parallel installs:** To install your fork side-by-side with upstream or Omalauncher Extended, change `applicationId` in `app/build.gradle.kts` and configure your own release signing key.
+* **Adding GPU or device support:** Chroot device node setup and graphics detection live in `app/src/main/assets/enter_chroot.sh` and the guest launcher scripts under `app/src/main/assets/user/`. Non-Mali devices (such as Snapdragon/Adreno) can hook in a custom Vulkan ICD without changing the Kotlin app.
+* **Tracking upstream:** Extended tracks `SimonSchubert/omalauncher:main` and keeps fork-specific behavior modular to simplify rebases and merges.
+
+## License & Credits
+
+Forked from [SimonSchubert/omalauncher](https://github.com/SimonSchubert/omalauncher). See [LICENSE](LICENSE), [THIRD_PARTY.md](THIRD_PARTY.md), and [CHANGELOG.md](CHANGELOG.md) for licensing, bundled third-party components, and full release history.

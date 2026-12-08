@@ -6,6 +6,21 @@ Dates are when the build was uploaded to Play.
 
 ## Unreleased
 
+## 1.17.0-ext.4 (versionCode 70) – 2026-12-09
+
+- **Universal Chromium wrapper (`oma-chromium`) & Gecko Wayland support:**
+  - Replaced personal `oma-brave-origin-nightly` / `brave-origin-nightly.desktop` assets with generic `/usr/local/bin/oma-chromium` supporting Chromium, Ungoogled Chromium, Brave, Vivaldi, Google Chrome, or explicit paths (`--software`, `--gpu` / `OMA_CHROMIUM_GPU=1`, `--gpu-full`, `OMA_CHROMIUM_NO_SANDBOX=1`, `OMA_CHROMIUM_GPU_SANDBOX=1`).
+  - Added conditional `--no-sandbox` (SUID `chrome-sandbox`/`vivaldi-sandbox` on `suid,dev` KernelSU mounts), conditional `--disable-dev-shm-usage` (256 MiB writable `tmpfs` `/dev/shm` threshold), conditional `--disable-gpu-sandbox`, and generalized `Type = Path` Pacman hook `90-oma-chrome-sandbox.hook`.
+  - Exported `MOZ_ENABLE_WAYLAND=1` across chroot, PRoot, Sway, and `oma-launch` for Firefox, Zen, and LibreWolf.
+- **Device-agnostic KernelSU chroot GPU probing & Vulkan ICD override:**
+  - Auto-detects Mali CSF vs. non-CSF Mali vs. Adreno (`/dev/kgsl-3d0`) vs. software fallback (`llvmpipe`) at chroot boot in `enter_chroot.sh`, syncing private GPU and `/dev/dma_heap/*` character nodes (`major:minor` refresh; host `/dev/dma_heap/*` stays `0444`).
+  - Added opt-in `/usr/local/share/omalauncher/vulkan-override/icd.json` override slot (`OMA_VK_OVERRIDE=0` disables) with AArch64 ELF `.so` validation and silent fallback.
+  - Hardened idempotent self-bind mounts, two-pass deepest-first `ksuUnmountAll()` teardown, and general `.cache` / `Downloads` POSIX default ACLs for `oma`.
+- **Unified launching, Files copy/paste hardening & docs:**
+  - Unified Spotlight and Sway `fuzzel` launches via `/usr/local/bin/oma-launch` and fixed `LinuxApps.kt` `TryExec` resolution for absolute guest symlinks.
+  - Hardened Android ↔ Linux Files copy/cut/paste with atomic `.copy-*.part` writes, cut rollback on deletion failure, SAF `moveDocument`, duplicate-tap guard, and clipboard retention on error.
+  - Rewrote `README.md` and split architecture/GPU/configuration guides into `docs/kernelsu.md`, `docs/devices-and-gpu.md`, and `docs/configuration.md`.
+
 ## 1.17.0-ext.3 (versionCode 69) – 2026-12-08
 
 - **Gboard hardware shortcuts, dictation, and Wayland IME bridge (no root needed):**

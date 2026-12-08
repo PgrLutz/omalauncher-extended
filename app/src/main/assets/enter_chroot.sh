@@ -1,15 +1,21 @@
 #!/system/bin/sh
 # Linux KernelSU chroot entrypoint for Omalauncher.
 
-RAW_ROOTFS=$1
+RAW_ROOTFS=${1:-}
 ROOTFS=$(realpath "$RAW_ROOTFS" 2>/dev/null || printf '%s' "$RAW_ROOTFS")
-TMP_DIR=$2
-RUNTIME_DIR=$3
-APP_GID=$4
-STORAGE_DIR=$5
-CJK_FONT=$6
-DATA_BINDS=$7
-GUEST_SCRIPT=$8
+TMP_DIR=${2:-}
+RUNTIME_DIR=${3:-}
+APP_GID=${4:-0}
+STORAGE_DIR=${5:-}
+CJK_FONT=${6:-}
+DATA_BINDS=${7:-}
+GUEST_SCRIPT=${8:-}
+
+HOST_DEV_DIR=${OMALAUNCHER_HOST_DEV_DIR:-/dev}
+HOST_SYS_DIR=${OMALAUNCHER_HOST_SYS_DIR:-/sys}
+OVERRIDE_GUEST="/usr/local/share/omalauncher/vulkan-override/icd.json"
+OVERRIDE_LIB=""
+RESOLVED_GRAPHICS_ENV=""
 
 LOG_FILE="$TMP_DIR/chroot-err.log"
 
@@ -96,15 +102,24 @@ sync_char_node() {
   fi
 }
 
+has_dev_node() {
+  [ -c "$1" ] && return 0
+  [ "${OMALAUNCHER_PROBE_GPU_ENV:-0}" = "1" ] && [ -e "$1" ]
+}
+
 ensure_gpu_dev_nodes() {
   is_private_dev_tmpfs || return 0
+  has_gpu=0
   for n in mali0 kgsl-3d0; do
-    [ -c "/dev/$n" ] && sync_char_node "/dev/$n" "$ROOTFS/dev/$n" 666
+    if [ -c "$HOST_DEV_DIR/$n" ]; then
+      sync_char_node "$HOST_DEV_DIR/$n" "$ROOTFS/dev/$n" 666
+      has_gpu=1
+    fi
   done
-  if [ -d /dev/dma_heap ] && ! is_mounted "$ROOTFS/dev/dma_heap"; then
+  if [ "$has_gpu" = "1" ] && [ -d "$HOST_DEV_DIR/dma_heap" ] && ! is_mounted "$ROOTFS/dev/dma_heap"; then
     mkdir -p "$ROOTFS/dev/dma_heap" 2>/dev/null || true
     chmod 755 "$ROOTFS/dev/dma_heap" 2>/dev/null || true
-    for dh in /dev/dma_heap/*; do
+    for dh in "$HOST_DEV_DIR/dma_heap"/*; do
       [ -c "$dh" ] || continue
       dh_name=${dh##*/}
       case "$dh_name" in
@@ -115,8 +130,133 @@ ensure_gpu_dev_nodes() {
   fi
 }
 
+is_mali_csf() {
+  has_dev_node "$HOST_DEV_DIR/mali0" || return 1
+  mali_dev="$HOST_SYS_DIR/class/misc/mali0/device"
+  if [ -e "$mali_dev/csg_scheduling_period" ] || [ -e "$mali_dev/firmware_config" ] || [ -e "$mali_dev/mcu_shader_pwroff_timeout" ]; then
+    return 0
+  fi
+  if [ -r "$mali_dev/gpuinfo" ] && grep -Eq 'Mali-G(710|715|610|615|720|725)|Immortalis-G7' "$mali_dev/gpuinfo" 2>/dev/null; then
+    return 0
+  fi
+  return 1
+}
+
+# Vulkan ICD override validation requires readable JSON pointing to an AArch64 ELF shared library.
+validate_vulkan_override() {
+  OVERRIDE_LIB=""
+  [ "${OMA_VK_OVERRIDE:-1}" = "0" ] && return 1
+  override_host="$ROOTFS$OVERRIDE_GUEST"
+  [ -f "$override_host" ] && [ -r "$override_host" ] || return 1
+  flat=$(tr '\r\n' '  ' <"$override_host" 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)
+  case "$flat" in
+    \{*\} ) ;;
+    *) return 1 ;;
+  esac
+  open_b=$(printf '%s' "$flat" | tr -cd '{' | wc -c)
+  close_b=$(printf '%s' "$flat" | tr -cd '}' | wc -c)
+  [ "$open_b" -gt 0 ] 2>/dev/null && [ "$open_b" -eq "$close_b" ] 2>/dev/null || return 1
+  printf '%s' "$flat" | grep -Eq '"ICD"[[:space:]]*:[[:space:]]*\{.*"library_path"[[:space:]]*:' || return 1
+  lib_path=$(printf '%s' "$flat" | sed -n 's/.*"library_path"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  [ -n "$lib_path" ] || return 1
+  case "$lib_path" in
+    *[[:space:]]* | *..*) return 1 ;;
+    /*) ;;
+    ./*) lib_path="/usr/local/share/omalauncher/vulkan-override/${lib_path#./}" ;;
+    *) lib_path="/usr/local/share/omalauncher/vulkan-override/$lib_path" ;;
+  esac
+  lib_host="$ROOTFS$lib_path"
+  [ -f "$lib_host" ] && [ -r "$lib_host" ] || return 1
+  elf_hex=$(od -An -tx1 -N20 "$lib_host" 2>/dev/null | tr -s ' \t\r\n' ' ' | sed 's/^ //;s/ $//')
+  case "$elf_hex" in
+    "7f 45 4c 46 02 01 "*" 03 00 b7 00")
+      OVERRIDE_LIB="$lib_path"
+      return 0
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+append_zink_if_present() {
+  if [ -r "$ROOTFS/usr/local/omalauncher-mesa/lib/libEGL_mesa.so" ] && [ -r "$ROOTFS/usr/local/share/glvnd/egl_vendor.d/50_mesa.json" ]; then
+    RESOLVED_GRAPHICS_ENV="${RESOLVED_GRAPHICS_ENV}
+MESA_LOADER_DRIVER_OVERRIDE=zink
+GALLIUM_DRIVER=zink
+LIBGL_DRIVERS_PATH=/usr/local/omalauncher-mesa/lib/dri
+__EGL_VENDOR_LIBRARY_FILENAMES=/usr/local/share/glvnd/egl_vendor.d/50_mesa.json"
+  fi
+}
+
+set_software_env() {
+  RESOLVED_GRAPHICS_ENV="LIBGL_ALWAYS_SOFTWARE=1
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json"
+}
+
+resolve_graphics_env() {
+  if validate_vulkan_override; then
+    RESOLVED_GRAPHICS_ENV="VK_ICD_FILENAMES=$OVERRIDE_GUEST
+VK_DRIVER_FILES=$OVERRIDE_GUEST
+MESA_VK_WSI_DEBUG=sw"
+    if is_mali_csf; then
+      case "$OVERRIDE_LIB" in
+        *panfrost* | *panvk*)
+          RESOLVED_GRAPHICS_ENV="${RESOLVED_GRAPHICS_ENV}
+PANVK_KBASE_TILER_IR=0
+PANVK_KBASE_HEAP_CHUNKS=10,400"
+          ;;
+      esac
+    fi
+    append_zink_if_present
+    return 0
+  fi
+
+  case "${OMALAUNCHER_GRAPHICS_ENV:-}" in
+    *LIBGL_ALWAYS_SOFTWARE=1*)
+      set_software_env
+      return 0
+      ;;
+  esac
+
+  panvk_icd="/usr/local/share/vulkan/icd.d/panfrost_icd.aarch64.json"
+  if has_dev_node "$HOST_DEV_DIR/mali0" && [ -r "$ROOTFS$panvk_icd" ]; then
+    RESOLVED_GRAPHICS_ENV="VK_ICD_FILENAMES=$panvk_icd
+VK_DRIVER_FILES=$panvk_icd
+MESA_VK_WSI_DEBUG=sw"
+    if is_mali_csf; then
+      RESOLVED_GRAPHICS_ENV="${RESOLVED_GRAPHICS_ENV}
+PANVK_KBASE_TILER_IR=0
+PANVK_KBASE_HEAP_CHUNKS=10,400"
+    fi
+    append_zink_if_present
+    return 0
+  fi
+
+  turnip_icd="/usr/local/share/vulkan/icd.d/freedreno_icd.aarch64.json"
+  if has_dev_node "$HOST_DEV_DIR/kgsl-3d0" && [ -r "$ROOTFS$turnip_icd" ]; then
+    case "${OMALAUNCHER_GRAPHICS_ENV:-}" in
+      *freedreno_icd.aarch64.json*)
+        RESOLVED_GRAPHICS_ENV="VK_ICD_FILENAMES=$turnip_icd
+VK_DRIVER_FILES=$turnip_icd
+MESA_VK_WSI_DEBUG=sw"
+        append_zink_if_present
+        return 0
+        ;;
+    esac
+  fi
+
+  set_software_env
+}
+
 ensure_chrome_sandbox() {
-  for sb in "$ROOTFS"/opt/brave.com/*/chrome-sandbox "$ROOTFS/usr/lib/chromium/chrome-sandbox"; do
+  for sb in \
+    "$ROOTFS/usr/lib/chromium/chrome-sandbox" \
+    "$ROOTFS/usr/lib/ungoogled-chromium/chrome-sandbox" \
+    "$ROOTFS"/opt/brave.com/*/chrome-sandbox \
+    "$ROOTFS"/usr/lib/brave*/chrome-sandbox \
+    "$ROOTFS"/opt/vivaldi*/vivaldi-sandbox \
+    "$ROOTFS"/usr/lib/vivaldi*/vivaldi-sandbox \
+    "$ROOTFS"/opt/google/chrome*/chrome-sandbox; do
     if [ -f "$sb" ]; then
       chown 0:0 "$sb" 2>/dev/null || true
       chmod 4755 "$sb" 2>/dev/null || true
@@ -377,6 +517,12 @@ ensure_wayland_sepolicy() {
   fi
 }
 
+if [ "${OMALAUNCHER_PROBE_GPU_ENV:-0}" = "1" ]; then
+  resolve_graphics_env
+  printf '%s\n' "$RESOLVED_GRAPHICS_ENV"
+  exit 0
+fi
+
 if [ ! -e "$ROOTFS/dev/.omalauncher-ready" ] || [ ! -e "$ROOTFS/proc/self" ]; then
   setup_mounts || exit 1
 else
@@ -450,13 +596,13 @@ if [ "${OMALAUNCHER_DROP_UID:-0}" = "1" ]; then
     ln -sfn /run/user/0/pulse/native "$OMA_RUN/pulse/native" 2>/dev/null || true
     chown -h "$APP_GID:$APP_GID" "$OMA_RUN/pulse/native" 2>/dev/null || true
   fi
-  if [ ! -e "$ROOTFS/dev/.omalauncher-uid-fixed-v4" ]; then
+  if [ ! -e "$ROOTFS/dev/.omalauncher-uid-fixed-v5" ]; then
     ensure_chrome_sandbox
-    for rel in .mozilla .config/chromium .config/google-chrome .config/Code .config/BraveSoftware .cache/mozilla .cache/chromium .cache/BraveSoftware .cache/mesa_shader_cache .cache/mise .cache/omarchy .cache/flea .local/share/pki .local/state/flea Downloads; do
+    for rel in .mozilla .config/chromium .config/google-chrome .config/Code .config/BraveSoftware .config/vivaldi .local/share/pki .cache Downloads; do
       target="$ROOTFS/root/$rel"
       [ -e "$target" ] && find "$target" -user 0 -exec chown -h "$APP_GID:$APP_GID" {} + 2>/dev/null || true
     done
-    for rel in .cache/mise .cache/omarchy .cache/flea Downloads; do
+    for rel in .cache Downloads; do
       target="$ROOTFS/root/$rel"
       if [ -d "$target" ]; then
         find "$target" -type d -exec chgrp "$APP_GID" {} + -exec chmod g+rws {} + 2>/dev/null || true
@@ -466,7 +612,7 @@ if [ "${OMALAUNCHER_DROP_UID:-0}" = "1" ]; then
     if [ -x "$ROOTFS/usr/bin/setfacl" ]; then
       "$CHROOT_BIN" "$ROOTFS" /bin/sh -c '
         gid=$1
-        for rel in .cache/mise .cache/omarchy .cache/flea Downloads; do
+        for rel in .cache Downloads; do
           d="/root/$rel"
           if [ -d "$d" ]; then
             /usr/bin/setfacl -R -m "u:${gid}:rwX,g:${gid}:rwX" "$d" 2>/dev/null || true
@@ -475,7 +621,7 @@ if [ "${OMALAUNCHER_DROP_UID:-0}" = "1" ]; then
         done
       ' _ "$APP_GID" 2>/dev/null || true
     fi
-    : >"$ROOTFS/dev/.omalauncher-uid-fixed-v4" 2>/dev/null || true
+    : >"$ROOTFS/dev/.omalauncher-uid-fixed-v5" 2>/dev/null || true
   fi
 fi
 
@@ -508,11 +654,12 @@ set -- \
   SDL_VIDEODRIVER="wayland" \
   OMALAUNCHER_ROOT="ksu"
 
-if [ -n "${OMALAUNCHER_GRAPHICS_ENV:-}" ]; then
+resolve_graphics_env
+if [ -n "$RESOLVED_GRAPHICS_ENV" ]; then
   old_ifs=$IFS
   IFS='
 '
-  for kv in $OMALAUNCHER_GRAPHICS_ENV; do
+  for kv in $RESOLVED_GRAPHICS_ENV; do
     if [ -n "$kv" ]; then
       set -- "$@" "$kv"
     fi
