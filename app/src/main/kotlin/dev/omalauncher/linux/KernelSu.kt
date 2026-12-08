@@ -178,19 +178,23 @@ object KernelSu {
         return RootResult(process.exitValue(), out.toString().trim())
     }
 
+    internal fun grantAppPrivilegesScript(packageName: String): String {
+        val pkg = shellQuote(packageName)
+        return listOf(
+            "appops set $pkg MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true",
+            "appops set $pkg REQUEST_INSTALL_PACKAGES allow 2>/dev/null || true",
+            "appops set $pkg SYSTEM_ALERT_WINDOW allow 2>/dev/null || true",
+            "pm grant $pkg android.permission.READ_PHONE_STATE 2>/dev/null || true",
+            "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION 2>/dev/null || true",
+            "appwidget grantbind --package $pkg --user 0 2>/dev/null || true",
+            "settings put global settings_enable_monitor_phantom_procs false 2>/dev/null || true",
+            "device_config put activity_manager max_phantom_processes 2147483647 2>/dev/null || true",
+        ).joinToString("; ")
+    }
+
     fun grantAppPrivileges(packageName: String): Boolean {
         if (!available() || !VALID_PKG.matches(packageName)) return false
-        val pkg = shellQuote(packageName)
-        val script =
-            listOf(
-                "appops set $pkg MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true",
-                "appops set $pkg REQUEST_INSTALL_PACKAGES allow 2>/dev/null || true",
-                "appops set $pkg SYSTEM_ALERT_WINDOW allow 2>/dev/null || true",
-                "pm grant $pkg android.permission.READ_PHONE_STATE 2>/dev/null || true",
-                "pm grant $pkg android.permission.ACCESS_COARSE_LOCATION 2>/dev/null || true",
-                "appwidget grantbind --package $pkg --user 0 2>/dev/null || true",
-            ).joinToString("; ")
-        return exec(script, timeoutSeconds = 10).ok
+        return exec(grantAppPrivilegesScript(packageName), timeoutSeconds = 10).ok
     }
 
     fun grantAppWidgetBind(packageName: String): Boolean {

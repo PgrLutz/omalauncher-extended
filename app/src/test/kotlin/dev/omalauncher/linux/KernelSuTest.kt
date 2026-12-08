@@ -156,6 +156,20 @@ class KernelSuTest {
     }
 
     @Test
+    fun grantAppPrivilegesScriptDisablesPhantomProcessKillerNonFatally() {
+        val script = KernelSu.grantAppPrivilegesScript("dev.omalauncher")
+        assertTrue(script.contains("appops set 'dev.omalauncher' MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true"))
+        assertTrue(script.contains("settings put global settings_enable_monitor_phantom_procs false 2>/dev/null || true"))
+        assertTrue(script.contains("device_config put activity_manager max_phantom_processes 2147483647 2>/dev/null || true"))
+        val commands = script.split("; ")
+        assertEquals(8, commands.size)
+        assertTrue(commands.all { it.endsWith("2>/dev/null || true") })
+        val syntax = ProcessBuilder("/bin/sh", "-n", "-c", script).redirectErrorStream(true).start()
+        assertTrue(syntax.waitFor(10, TimeUnit.SECONDS))
+        assertEquals(syntax.inputStream.bufferedReader().readText(), 0, syntax.exitValue())
+    }
+
+    @Test
     fun sessionBusLocalConfigAllowsAllUsers() {
         assertTrue(SessionBus.LOCAL_CONFIG.contains("<allow user=\"*\"/>"))
     }
