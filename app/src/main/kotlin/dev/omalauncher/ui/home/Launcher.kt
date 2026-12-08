@@ -161,7 +161,7 @@ private fun DesktopScreen(
     }
 
     fun launch(hit: AppHit) {
-        leave()
+        if (!hit.opensAnimated) leave()
         hit.open(runtime)
     }
 

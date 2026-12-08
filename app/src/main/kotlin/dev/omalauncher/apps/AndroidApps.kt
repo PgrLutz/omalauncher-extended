@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import dev.omalauncher.ui.IconLook
+import dev.omalauncher.ui.LauncherStyle
 import dev.omalauncher.ui.drawAppDrawable
 import dev.omalauncher.ui.finishIcon
 import dev.omalauncher.ui.iconMask
@@ -178,6 +179,8 @@ class AndroidAppCatalog(
     val icons = mutableStateMapOf<String, ImageBitmap>()
 
     val masks = mutableStateMapOf<String, ImageBitmap>()
+
+    val openAnimation = AppOpenAnimation()
 
     val labels by derivedStateOf { apps.associate { it.key to it.label } + shortcuts.associate { it.key to it.label } }
 
@@ -350,7 +353,7 @@ class AndroidAppCatalog(
             if (displayId != Display.DEFAULT_DISPLAY) {
                 ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
             } else {
-                null
+                openAnimation.options(LauncherStyle.appAnimation)
             }
         runCatching {
             if (user == Process.myUserHandle()) {
@@ -359,7 +362,7 @@ class AndroidAppCatalog(
                     Intent(Intent.ACTION_MAIN)
                         .addCategory(Intent.CATEGORY_LAUNCHER)
                         .setComponent(component)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                        .addFlags(launchFlags(LauncherStyle.appAnimation && displayId == Display.DEFAULT_DISPLAY, Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)),
                     options,
                 )
             } else {
@@ -387,7 +390,8 @@ class AndroidAppCatalog(
         user: UserHandle,
     ) {
         if (resume(user)) return
-        runCatching { launcherApps.startShortcut(ref.packageName, ref.id, null, null, user) }
+        val options = openAnimation.options(LauncherStyle.appAnimation)
+        runCatching { launcherApps.startShortcut(ref.packageName, ref.id, null, options, user) }
             .onFailure { Log.w(TAG, "cannot open shortcut $ref in $user", it) }
     }
 

@@ -467,6 +467,7 @@ fun GesturesScreen(
     onDismiss: () -> Unit,
     onAgent: (title: String, command: (bin: String) -> String) -> Unit,
     onStore: () -> Unit,
+    onShare: (WidgetSpec) -> Unit,
 ) {
     val gestures = runtime.gestures
     val panels = runtime.widgets.panels().map { it.file.name to if (it.program == null) stringResource(R.string.gestures_has_errors, it.name) else it.name }
@@ -488,13 +489,13 @@ fun GesturesScreen(
     OverlayPanel(stringResource(R.string.gestures_title), onDismiss, contentWidth = ReadingWidth) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             GestureRow(stringResource(R.string.gestures_swipe_up), panels + listOf(nothing), gestures.swipeUp) { gestures.swipeUp = it }
-            EditPanel(runtime, gestures.swipeUp, onAgent)
+            EditPanel(runtime, gestures.swipeUp, onAgent, onShare)
             Spacer(Modifier.height(8.dp))
             GestureRow(stringResource(R.string.gestures_swipe_down), allActions, gestures.swipeDown) { gestures.swipeDown = it }
-            EditPanel(runtime, gestures.swipeDown, onAgent)
+            EditPanel(runtime, gestures.swipeDown, onAgent, onShare)
             Spacer(Modifier.height(8.dp))
             GestureRow(stringResource(R.string.gestures_double_tap), allActions, gestures.doubleTap) { gestures.doubleTap = it }
-            EditPanel(runtime, gestures.doubleTap, onAgent)
+            EditPanel(runtime, gestures.doubleTap, onAgent, onShare)
             Spacer(Modifier.height(8.dp))
             GestureRow(stringResource(R.string.gestures_two_finger_up), allActions, gestures.twoFingerUp) { gestures.twoFingerUp = it }
             Spacer(Modifier.height(8.dp))
@@ -555,26 +556,29 @@ private fun EditPanel(
     runtime: Runtime,
     choice: String,
     onAgent: (title: String, command: (bin: String) -> String) -> Unit,
+    onShare: (WidgetSpec) -> Unit,
 ) {
-    EditFile(runtime.widgets.panels().firstOrNull { it.file.name == choice } ?: return, onAgent)
+    val spec = runtime.widgets.panels().firstOrNull { it.file.name == choice } ?: return
+    Row(
+        Modifier.padding(start = 6.dp, top = 2.dp).fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PanelAction(stringResource(R.string.gestures_edit)) { onAgent("Edit ${spec.name}") { editWidgetCommand(it, spec) } }
+        PanelAction(stringResource(R.string.gestures_share)) { onShare(spec) }
+        BasicText(spec.file.name, Modifier.padding(start = 8.dp), style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small))
+    }
 }
 
 @Composable
-private fun EditFile(
-    spec: WidgetSpec,
-    onAgent: (title: String, command: (bin: String) -> String) -> Unit,
+private fun PanelAction(
+    label: String,
+    onClick: () -> Unit,
 ) {
-    Row(
-        Modifier
-            .padding(start = 6.dp, top = 2.dp)
-            .fillMaxWidth()
-            .clickable { onAgent("Edit ${spec.name}") { editWidgetCommand(it, spec) } }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicText("[ ${stringResource(R.string.gestures_edit)} ]", Modifier.padding(end = 8.dp), style = Mono.copy(color = Palette.accent))
-        BasicText(spec.file.name, style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small))
-    }
+    BasicText(
+        "[ $label ]",
+        Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        style = Mono.copy(color = Palette.accent),
+    )
 }
 
 @Composable
