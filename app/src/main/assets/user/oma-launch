@@ -1,0 +1,89 @@
+#!/bin/sh
+set -u
+umask 0002
+
+if [ "$#" -eq 0 ]; then
+  exit 2
+fi
+
+if [ "$(id -u)" != "0" ] || [ "${OMALAUNCHER_ROOT:-}" != "ksu" ] || [ ! -x /usr/bin/setpriv ]; then
+  exec "$@"
+fi
+
+cmd_base=$(basename "$1")
+if [ "$cmd_base" = "oma-term" ]; then
+  exec "$@"
+fi
+if [ "$cmd_base" = "foot" ]; then
+  shift
+  has_cmd=0
+  for a in "$@"; do
+    case "$a" in
+      -e | --)
+        has_cmd=1
+        break
+        ;;
+    esac
+  done
+  if [ "$has_cmd" = "1" ]; then
+    exec foot "$@"
+  fi
+  if [ -x /usr/local/bin/oma-term ]; then
+    exec /usr/local/bin/oma-term "$@"
+  fi
+  exec foot "$@"
+fi
+
+oma_uid="$(id -u oma 2>/dev/null || echo "")"
+case "$oma_uid" in
+  '' | *[!0-9]*)
+    echo "oma-launch: oma user unavailable" >&2
+    exit 1
+    ;;
+esac
+if [ "$oma_uid" -le 0 ]; then
+  echo "oma-launch: invalid oma uid ($oma_uid)" >&2
+  exit 1
+fi
+
+oma_run="/run/user/$oma_uid"
+mkdir -p "$oma_run"
+chown "$oma_uid:$oma_uid" "$oma_run"
+chmod 700 "$oma_run"
+command -v setfacl >/dev/null 2>&1 && setfacl -b "$oma_run" 2>/dev/null || true
+
+wl_sock="${XDG_RUNTIME_DIR:-/run/user/0}/${WAYLAND_DISPLAY:-wayland-0}"
+if [ -S "$wl_sock" ] && [ "$(stat -c '%u' "$wl_sock" 2>/dev/null || echo "")" = "0" ]; then
+  (command -v setfacl >/dev/null 2>&1 && setfacl -m "u:${oma_uid}:rw" "$wl_sock" 2>/dev/null) || chmod a+rw "$wl_sock" 2>/dev/null || true
+fi
+
+for s in /run/user/0/wayland-* /run/user/0/pipewire-* /run/user/0/bus /run/user/0/sway-ipc.*.sock; do
+  case "$s" in
+    *.lock) continue ;;
+  esac
+  if [ -S "$s" ]; then
+    dst="$oma_run/$(basename "$s")"
+    ln -sfn "$s" "$dst"
+    chown -h "$oma_uid:$oma_uid" "$dst" 2>/dev/null || true
+  fi
+done
+if [ -S "$wl_sock" ] && [ "${wl_sock#/run/user/0/}" = "$wl_sock" ]; then
+  dst="$oma_run/$(basename "$wl_sock")"
+  ln -sfn "$wl_sock" "$dst"
+  chown -h "$oma_uid:$oma_uid" "$dst" 2>/dev/null || true
+fi
+
+if [ -S /run/user/0/pulse/native ]; then
+  mkdir -p "$oma_run/pulse"
+  chown "$oma_uid:$oma_uid" "$oma_run/pulse"
+  chmod 700 "$oma_run/pulse"
+  ln -sfn /run/user/0/pulse/native "$oma_run/pulse/native"
+  chown -h "$oma_uid:$oma_uid" "$oma_run/pulse/native" 2>/dev/null || true
+fi
+
+export HOME=/root
+export USER=oma
+export LOGNAME=oma
+export XDG_RUNTIME_DIR="$oma_run"
+
+exec /usr/bin/setpriv --reuid="$oma_uid" --regid="$oma_uid" --groups="$oma_uid,3003,1023" -- "$@"

@@ -15,6 +15,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -161,6 +162,11 @@ class PhoneFolders(
         name: String,
     ): Doc = create(dir, name, Document.MIME_TYPE_DIR)
 
+    fun mkdirFresh(
+        dir: Doc,
+        name: String,
+    ): Doc = createDocument(dir, name, Document.MIME_TYPE_DIR, checkExisting = false)
+
     fun createFile(
         dir: Doc,
         name: String,
@@ -171,9 +177,16 @@ class PhoneFolders(
         dir: Doc,
         name: String,
         mime: String,
+    ): Doc = createDocument(dir, name, mime, checkExisting = true)
+
+    private fun createDocument(
+        dir: Doc,
+        name: String,
+        mime: String,
+        checkExisting: Boolean,
     ): Doc {
         checkName(name)
-        if (child(dir, name) != null) throw IOException("$name already exists")
+        if (checkExisting && child(dir, name) != null) throw IOException("$name already exists")
         val uri = DocumentsContract.createDocument(resolver, dir.uri, mime, name) ?: throw IOException("cannot create $name")
         val doc = doc(dir.tree, DocumentsContract.getDocumentId(uri), dir.path)
         // Some providers give a new file the extension of its type (notes → notes.txt): it keeps the name it was given.
@@ -205,31 +218,81 @@ class PhoneFolders(
             // A name no folder can hold would put the copy somewhere else in Linux.
             for (c in list(doc)) if (c.name.isNotBlank() && '/' !in c.name && c.name != "." && c.name != "..") copyIn(c, File(dest, c.name))
         } else {
-            (resolver.openInputStream(doc.uri) ?: throw FileNotFoundException(doc.path)).use { input ->
-                dest.outputStream().use { input.copyTo(it) }
+            val parent = dest.parentFile ?: throw IOException("no destination folder")
+            val temp = File.createTempFile(".copy-", ".part", parent)
+            try {
+                (resolver.openInputStream(doc.uri) ?: throw FileNotFoundException(doc.path)).use { input ->
+                    temp.outputStream().use { input.copyTo(it, BUFFER_SIZE) }
+                }
+                if (doc.modified > 0) runCatching { temp.setLastModified(doc.modified) }
+                if (!temp.renameTo(dest)) Files.move(temp.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: Throwable) {
+                temp.delete()
+                throw e
             }
-            if (doc.modified > 0) dest.setLastModified(doc.modified)
         }
     }
+
+    fun copyDocument(
+        src: Doc,
+        dir: Doc,
+        name: String = src.name,
+        knownFree: Boolean = false,
+    ): Doc {
+        val doc = createDocument(dir, name, mimeOf(name) ?: "application/octet-stream", checkExisting = !knownFree)
+        try {
+            (resolver.openInputStream(src.uri) ?: throw FileNotFoundException(src.path)).use { input ->
+                (resolver.openOutputStream(doc.uri, "wt") ?: throw FileNotFoundException(doc.path)).use { output ->
+                    input.copyTo(output, BUFFER_SIZE)
+                }
+            }
+            return doc
+        } catch (e: Throwable) {
+            runCatching { delete(doc) }
+            throw e
+        }
+    }
+
+    fun moveDocument(
+        src: Doc,
+        srcParent: Doc,
+        destDir: Doc,
+    ): Doc? =
+        runCatching {
+            val moved = DocumentsContract.moveDocument(resolver, src.uri, srcParent.uri, destDir.uri) ?: return null
+            doc(destDir.tree, DocumentsContract.getDocumentId(moved), destDir.path)
+        }.getOrNull()
 
     fun copyOut(
         src: File,
         dir: Doc,
         name: String = src.name,
+        knownFree: Boolean = false,
     ): Doc {
         checkName(name)
         if (!src.isDirectory && !src.isFile) throw IOException("${src.name} isn't a file or folder")
-        val there = child(dir, name)
+        val there = if (knownFree) null else child(dir, name)
         if (src.isDirectory) {
             if (there != null && !there.isDir) throw IOException("${there.path} is a file")
-            val folder = there ?: mkdir(dir, name)
-            for (c in src.listFiles().orEmpty()) if (copiesOut(c)) copyOut(c, folder)
+            val folder = there ?: createDocument(dir, name, Document.MIME_TYPE_DIR, checkExisting = false)
+            try {
+                val children = src.listFiles() ?: throw IOException("cannot read ${src.name}")
+                for (c in children) if (copiesOut(c)) copyOut(c, folder, knownFree = there == null)
+            } catch (e: Throwable) {
+                if (there == null) runCatching { delete(folder) }
+                throw e
+            }
             return folder
         }
         if (there?.isDir == true) throw IOException("${there.path} is a folder")
-        val doc = there ?: createFile(dir, name)
-        src.inputStream().use { input ->
-            (resolver.openOutputStream(doc.uri, "wt") ?: throw FileNotFoundException(doc.path)).use { input.copyTo(it) }
+        val doc = there ?: createDocument(dir, name, mimeOf(name) ?: "application/octet-stream", checkExisting = false)
+        try {
+            src.inputStream().use { input ->
+                (resolver.openOutputStream(doc.uri, "wt") ?: throw FileNotFoundException(doc.path)).use { input.copyTo(it, BUFFER_SIZE) }
+            }
+        } catch (e: Throwable) {
+            if (there == null) runCatching { delete(doc) }
+            throw e
         }
         return doc
     }
@@ -243,7 +306,7 @@ class PhoneFolders(
         return saveWhole(dir, name) { temp ->
             (resolver.openInputStream(uri) ?: throw FileNotFoundException(name)).use { input ->
                 temp.outputStream().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    val buffer = ByteArray(BUFFER_SIZE)
                     while (true) {
                         if (stopped()) throw CancellationException("copying $name stopped")
                         val read = input.read(buffer)
@@ -298,6 +361,7 @@ class PhoneFolders(
     private fun Doc.copyAs(name: String) = Doc(tree, id, name, name, isDir, size, modified)
 
     private companion object {
+        const val BUFFER_SIZE = 65536
         val COLUMNS =
             arrayOf(
                 Document.COLUMN_DOCUMENT_ID,

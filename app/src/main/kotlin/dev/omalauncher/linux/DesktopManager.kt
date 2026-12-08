@@ -859,7 +859,7 @@ class DesktopManager(
             set ${'$'}term oma-term
             set ${'$'}root_term foot
             set ${'$'}menu fuzzel --config /root/.local/state/omarchy/current/theme/fuzzel.ini
-            set ${'$'}browser sh -c 'if command -v oma-chromium >/dev/null 2>&1; then exec oma-chromium; elif command -v oma-firefox >/dev/null 2>&1; then exec oma-firefox; elif command -v chromium >/dev/null 2>&1; then exec chromium --no-sandbox --ozone-platform=wayland; elif command -v firefox >/dev/null 2>&1; then exec firefox; elif command -v falkon >/dev/null 2>&1; then exec falkon; elif command -v epiphany >/dev/null 2>&1; then exec epiphany; elif command -v qutebrowser >/dev/null 2>&1; then exec qutebrowser; elif command -v netsurf >/dev/null 2>&1; then exec netsurf; else exec xdg-open https://; fi'
+            set ${'$'}browser sh -c 'if command -v oma-chromium >/dev/null 2>&1; then exec oma-chromium; elif command -v oma-firefox >/dev/null 2>&1; then exec oma-firefox; elif command -v oma-brave-origin-nightly >/dev/null 2>&1; then exec oma-brave-origin-nightly; elif command -v chromium >/dev/null 2>&1; then exec chromium --no-sandbox --ozone-platform=wayland; elif command -v firefox >/dev/null 2>&1; then exec firefox; elif command -v falkon >/dev/null 2>&1; then exec falkon; elif command -v epiphany >/dev/null 2>&1; then exec epiphany; elif command -v qutebrowser >/dev/null 2>&1; then exec qutebrowser; elif command -v netsurf >/dev/null 2>&1; then exec netsurf; else exec xdg-open https://; fi'
 
             font pango:JetBrainsMono Nerd Font 11
             xwayland enable

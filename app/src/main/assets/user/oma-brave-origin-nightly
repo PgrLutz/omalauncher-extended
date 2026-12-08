@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+import glob
+import os
+import pwd
+import shlex
+import stat
+import subprocess
+import sys
+
+
+def is_socket(path):
+    try:
+        return stat.S_ISSOCK(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def symlink_socket(src, dst, uid):
+    if not is_socket(src):
+        return
+    try:
+        if os.path.lexists(dst):
+            os.unlink(dst)
+        os.symlink(src, dst)
+        os.lchown(dst, uid, uid)
+    except OSError:
+        pass
+
+
+def prepare_oma_runtime(oma_uid):
+    src_dir = "/run/user/0"
+    dst_dir = f"/run/user/{oma_uid}"
+    os.makedirs(dst_dir, mode=0o700, exist_ok=True)
+    os.chown(dst_dir, oma_uid, oma_uid)
+    os.chmod(dst_dir, 0o700)
+    subprocess.run(["setfacl", "-b", dst_dir], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    wl_sock = os.path.join(
+        os.environ.get("XDG_RUNTIME_DIR") or src_dir,
+        os.environ.get("WAYLAND_DISPLAY") or "wayland-0",
+    )
+    if is_socket(wl_sock):
+        try:
+            if os.stat(wl_sock).st_uid == 0:
+                res = subprocess.run(
+                    ["setfacl", "-m", f"u:{oma_uid}:rw", wl_sock],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                if res.returncode != 0:
+                    os.chmod(wl_sock, 0o666)
+        except OSError:
+            pass
+
+    for pattern in ("wayland-*", "pipewire-*", "bus", "sway-ipc.*.sock"):
+        for sock_path in glob.glob(os.path.join(src_dir, pattern)):
+            if sock_path.endswith(".lock"):
+                continue
+            symlink_socket(sock_path, os.path.join(dst_dir, os.path.basename(sock_path)), oma_uid)
+
+    if is_socket(wl_sock) and not wl_sock.startswith(src_dir + "/"):
+        symlink_socket(wl_sock, os.path.join(dst_dir, os.path.basename(wl_sock)), oma_uid)
+
+    pulse_sock = os.path.join(src_dir, "pulse", "native")
+    if is_socket(pulse_sock):
+        pulse_dir = os.path.join(dst_dir, "pulse")
+        os.makedirs(pulse_dir, mode=0o700, exist_ok=True)
+        os.chown(pulse_dir, oma_uid, oma_uid)
+        os.chmod(pulse_dir, 0o700)
+        symlink_socket(pulse_sock, os.path.join(pulse_dir, "native"), oma_uid)
+
+    return dst_dir
+
+
+def can_use_suid_sandbox(real):
+    if os.environ.get("OMALAUNCHER_ROOT") != "ksu":
+        return False
+    if os.geteuid() == 0:
+        return False
+    if os.environ.get("OMA_BRAVE_NO_SANDBOX") == "1":
+        return False
+    sandbox = os.path.join(os.path.dirname(os.path.realpath(real)), "chrome-sandbox")
+    try:
+        st = os.stat(sandbox)
+        vfs = os.statvfs(sandbox)
+    except OSError:
+        return False
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != 0:
+        return False
+    if stat.S_IMODE(st.st_mode) != 0o4755:
+        return False
+    st_nosuid = getattr(os, "ST_NOSUID", 2)
+    if vfs.f_flag & st_nosuid:
+        return False
+    return True
+
+
+def is_tmpfs_mount(path):
+    fstype = None
+    try:
+        with open("/proc/self/mountinfo", "r", encoding="utf-8") as fh:
+            for line in fh:
+                sep = line.find(" - ")
+                if sep < 0:
+                    continue
+                left = line[:sep].split()
+                right = line[sep + 3 :].split()
+                if len(left) >= 5 and len(right) >= 1 and left[4] == path:
+                    fstype = right[0]
+    except OSError:
+        pass
+    if fstype is not None:
+        return fstype == "tmpfs"
+    try:
+        with open("/proc/mounts", "r", encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 3 and parts[1] == path:
+                    fstype = parts[2]
+    except OSError:
+        pass
+    return fstype == "tmpfs"
+
+
+def has_usable_dev_shm(min_bytes=256 * 1024 * 1024):
+    path = "/dev/shm"
+    if not os.path.isdir(path) or not is_tmpfs_mount(path):
+        return False
+    if not os.access(path, os.W_OK | os.X_OK):
+        return False
+    try:
+        vfs = os.statvfs(path)
+    except OSError:
+        return False
+    block_size = vfs.f_frsize or vfs.f_bsize
+    return (vfs.f_blocks * block_size) >= min_bytes
+
+
+def maybe_drop_to_oma():
+    if os.environ.get("OMALAUNCHER_ROOT") != "ksu":
+        return
+    if os.geteuid() != 0 or os.environ.get("HOME") != "/root":
+        return
+    if os.environ.get("OMA_BRAVE_NO_DROP") == "1":
+        return
+    if not os.access("/usr/bin/setpriv", os.X_OK):
+        return
+    try:
+        pw = pwd.getpwnam("oma")
+    except KeyError:
+        return
+    oma_uid = pw.pw_uid
+    if oma_uid <= 0:
+        return
+    dst_dir = prepare_oma_runtime(oma_uid)
+    os.environ["XDG_RUNTIME_DIR"] = dst_dir
+    os.environ["USER"] = "oma"
+    os.environ["LOGNAME"] = "oma"
+    self_path = os.path.abspath(__file__)
+    os.execv(
+        "/usr/bin/setpriv",
+        [
+            "/usr/bin/setpriv",
+            f"--reuid={oma_uid}",
+            f"--regid={oma_uid}",
+            f"--groups={oma_uid},3003,1023",
+            "--",
+            self_path,
+            *sys.argv[1:],
+        ],
+    )
+
+
+def strip_gpu_switches(tokens, mode):
+    out = []
+    double_dash = False
+    for tok in tokens:
+        if not double_dash:
+            if tok == "--":
+                double_dash = True
+                out.append(tok)
+                continue
+            if tok == "--gpu":
+                mode = "gpu"
+                continue
+            if tok == "--gpu-full":
+                mode = "gpu-full"
+                continue
+            if tok == "--software":
+                mode = "software"
+                continue
+        out.append(tok)
+    return out, mode
+
+
+def load_configured_args(xdg_config):
+    configured = []
+    flags_file = os.path.join(xdg_config, "brave-origin-nightly-flags.conf")
+    if os.path.isfile(flags_file):
+        try:
+            with open(flags_file, "r", encoding="utf-8") as fh:
+                configured.extend(shlex.split(fh.read(), comments=True, posix=True))
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"oma-brave-origin-nightly: invalid flags in {flags_file}: {exc}\n")
+            sys.exit(2)
+
+    for env_name in ("BRAVE_FLAGS", "FLAG"):
+        raw = os.environ.get(env_name, "")
+        if not raw.strip():
+            continue
+        try:
+            configured.extend(shlex.split(raw, posix=True))
+        except ValueError as exc:
+            sys.stderr.write(f"oma-brave-origin-nightly: invalid flags in {env_name}: {exc}\n")
+            sys.exit(2)
+
+    return configured
+
+
+def main():
+    real = os.environ.get("OMA_BRAVE_BIN") or "/opt/brave.com/brave-origin-nightly/brave-origin"
+    if any(arg in ("--version", "-version") for arg in sys.argv[1:]):
+        os.execv(real, [real, "--version"])
+
+    maybe_drop_to_oma()
+
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    xdg_config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+
+    mode = "gpu" if os.environ.get("OMA_BRAVE_GPU") == "1" else "software"
+    raw_configured = load_configured_args(xdg_config)
+    configured_args, mode = strip_gpu_switches(raw_configured, mode)
+    caller_args, mode = strip_gpu_switches(sys.argv[1:], mode)
+
+    has_user_data_dir = any(
+        arg == "--user-data-dir" or arg.startswith("--user-data-dir=")
+        for arg in (*configured_args, *caller_args)
+    )
+    if not has_user_data_dir and not os.environ.get("CHROME_USER_DATA_DIR"):
+        os.environ["CHROME_USER_DATA_DIR"] = os.path.join(
+            xdg_config,
+            "BraveSoftware",
+            "Brave-Origin-Nightly",
+        )
+
+    base_flags = [
+        "--ozone-platform=wayland",
+        "--enable-wayland-ime",
+        "--enable-features=UseOzonePlatform,WaylandWindowDecorations",
+        "--js-flags=--max-old-space-size=1024",
+    ]
+    all_user_args = (*configured_args, *caller_args)
+    has_no_sandbox = "--no-sandbox" in all_user_args
+    use_no_sandbox = has_no_sandbox or not can_use_suid_sandbox(real)
+    sandbox_flags = []
+    if not has_no_sandbox and use_no_sandbox:
+        sandbox_flags.append("--no-sandbox")
+    need_disable_gpu_sandbox = use_no_sandbox or (
+        mode in ("gpu", "gpu-full") and os.environ.get("OMA_BRAVE_GPU_SANDBOX") != "1"
+    )
+    if need_disable_gpu_sandbox and "--disable-gpu-sandbox" not in all_user_args:
+        sandbox_flags.append("--disable-gpu-sandbox")
+    shm_flags = []
+    if "--disable-dev-shm-usage" not in all_user_args and not has_usable_dev_shm():
+        shm_flags.append("--disable-dev-shm-usage")
+    if mode == "gpu":
+        gpu_flags = [
+            "--use-gl=angle",
+            "--use-angle=vulkan",
+            "--disable-features=Vulkan,SkiaGraphite",
+            "--disable-gpu-compositing",
+        ]
+    elif mode == "gpu-full":
+        gpu_flags = [
+            "--use-gl=angle",
+            "--use-angle=vulkan",
+            "--disable-features=Vulkan,SkiaGraphite",
+        ]
+    else:
+        gpu_flags = ["--disable-gpu"]
+
+    os.execv(real, [real, *sandbox_flags, *shm_flags, *base_flags, *gpu_flags, *configured_args, *caller_args])
+
+
+if __name__ == "__main__":
+    main()

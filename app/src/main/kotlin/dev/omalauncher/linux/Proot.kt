@@ -216,8 +216,13 @@ class Proot(
             Managed.asset(context, "user/oma-elevated", File(rootfs, "usr/local/lib/oma-user/oma-elevated"), Policy.Owned, executable = true),
             Managed.asset(context, "user/oma-sudo", File(rootfs, "usr/local/lib/oma-user/oma-sudo"), Policy.Owned, executable = true),
             Managed.asset(context, "user/oma-term", File(rootfs, "usr/local/bin/oma-term"), Policy.Owned, executable = true),
+            Managed.asset(context, "user/oma-launch", File(rootfs, "usr/local/bin/oma-launch"), Policy.Owned, executable = true),
+            Managed.asset(context, "user/oma-brave-origin-nightly", File(rootfs, "usr/local/bin/oma-brave-origin-nightly"), Policy.Owned, executable = true),
+            Managed.asset(context, "user/brave-origin-nightly", File(rootfs, "usr/local/bin/brave-origin-nightly"), Policy.Owned, executable = true),
+            Managed.asset(context, "user/90-oma-chrome-sandbox.hook", File(rootfs, "etc/pacman.d/hooks/90-oma-chrome-sandbox.hook"), Policy.Owned),
             Managed.asset(context, "user/sudo", File(rootfs, "usr/local/bin/sudo"), Policy.Owned, executable = true),
         ) +
+            (if (File(rootfs, "opt/brave.com/brave-origin-nightly/brave-origin").isFile) listOf(Managed.asset(context, "user/brave-origin-nightly.desktop", File(rootfs, "usr/local/share/applications/brave-origin-nightly.desktop"), Policy.Owned)) else emptyList()) +
             if (fastLaneSource.isFile) listOf(Managed(fastLane, Policy.Owned) { fastLaneSource.readBytes() }) else emptyList()
 
     internal fun ensureChrootScript() = installChrootScript()
@@ -311,10 +316,15 @@ class Proot(
                 "[ -n \"\$pids\" ] && kill -9 \$pids 2>/dev/null || true; " +
                 "fi; " +
                 "sync 2>/dev/null || true; " +
-                "while read -r _d m _x; do " +
-                "case \"\$m\" in \"\$r\"/*|\"\$r2\"/*) printf '%s\\n' \"\$m\" ;; esac; " +
-                "done < /proc/mounts | sort -ru | " +
-                "while read -r m; do umount \"\$m\" 2>/dev/null || umount -l \"\$m\" 2>/dev/null || true; done"
+                "has_m() { while read -r _i _p _d _rt mp _rs; do [ \"\$mp\" = \"\$1\" ] && return 0; done < /proc/self/mountinfo; return 1; }; " +
+                "while read -r _i _p _d _rt m _rs; do " +
+                "case \"\$m\" in \"\$r\"/*|\"\$r2\"/*) printf '%06d %s\\n' \"\${#m}\" \"\$m\" ;; esac; " +
+                "done < /proc/self/mountinfo | sort -r | " +
+                "while read -r _len m; do umount \"\$m\" 2>/dev/null || umount -l \"\$m\" 2>/dev/null || true; done; " +
+                "for m in \"\$r\" \"\$r2\"; do " +
+                "n=0; while [ \"\$n\" -lt 8 ] && has_m \"\$m\"; do " +
+                "umount \"\$m\" 2>/dev/null || umount -l \"\$m\" 2>/dev/null || break; n=\$((n + 1)); " +
+                "done; done"
         runCatching { KernelSu.exec(script, timeoutSeconds = 12, mountMaster = true) }
     }
 

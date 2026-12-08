@@ -215,19 +215,22 @@ internal fun PasteBar(
     paste: FocusRequester,
     count: Int,
     cut: Boolean,
+    busy: Boolean = false,
     onCancel: () -> Unit,
     onPaste: () -> Unit,
 ) {
     BottomBar(modifier) {
         BasicText(
-            pluralStringResource(R.plurals.files_items, count, count),
+            if (busy) stringResource(if (cut) R.string.files_moving else R.string.files_copying) else pluralStringResource(R.plurals.files_items, count, count),
             Modifier.weight(1f).padding(start = 6.dp),
             style = Mono.copy(color = Palette.muted),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        BracketAction(stringResource(R.string.files_cancel), Palette.muted, onClick = onCancel)
-        BracketAction(stringResource(if (cut) R.string.files_move_here else R.string.files_paste_here), Palette.accent, Modifier.focusRequester(paste), onPaste)
+        if (!busy) {
+            BracketAction(stringResource(R.string.files_cancel), Palette.muted, onClick = onCancel)
+            BracketAction(stringResource(if (cut) R.string.files_move_here else R.string.files_paste_here), Palette.accent, Modifier.focusRequester(paste), onPaste)
+        }
     }
 }
 

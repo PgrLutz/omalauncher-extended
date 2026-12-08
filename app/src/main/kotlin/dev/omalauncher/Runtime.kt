@@ -802,6 +802,7 @@ class Runtime(
         wm.appWindows
             .firstOrNull { (it.appId.isNotEmpty() && app.matches(it.appId)) || it.title.equals(app.name, ignoreCase = true) }
             ?.let { if (bringToFront(it)) return }
+        if (app.exec == TERMINAL_COMMAND) return terminal(null, app.name, displayId = displayId)
         launchApp(app.exec, displayId)
     }
 

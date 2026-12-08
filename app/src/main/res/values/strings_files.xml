@@ -62,6 +62,8 @@
     <string name="files_cancel">cancel</string>
     <string name="files_move_here">move here</string>
     <string name="files_paste_here">paste here</string>
+    <string name="files_copying">copying…</string>
+    <string name="files_moving">moving…</string>
 
     <!-- The editor's name in Recents when it opens without a file. -->
     <string name="editor_title">Editor</string>

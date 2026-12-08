@@ -131,6 +131,7 @@ object DesktopTheme {
         return """
             [main]
             terminal=foot -e
+            launch-prefix=/usr/local/bin/oma-launch
             font=JetBrainsMono Nerd Font:size=13
             prompt="❯ "
             width=44

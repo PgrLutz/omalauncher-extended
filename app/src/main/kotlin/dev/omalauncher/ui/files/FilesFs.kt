@@ -75,6 +75,9 @@ internal class FilesFs(
         move: Boolean,
     ) {
         if (paths.none(::isPhone) && !isPhone(dir)) return guest.paste(paths, dir, move)
+        val folders = phone.folders()
+        val target = if (isPhone(dir)) writable(dir) else null
+        val taken = target?.let { phone.list(it).mapTo(HashSet()) { d -> d.name } }
         for (path in paths) {
             if (move && isPhoneFolder(path)) throw IOException(NOT_THE_FOLDER)
             val from = normalize(resolve(path))
@@ -82,21 +85,65 @@ internal class FilesFs(
             if (to == from || to.startsWith("$from/")) throw IOException("can't put a folder inside itself")
             if (move && to == normalize(parentOf(from))) continue
             when {
-                isPhone(path) && isPhone(dir) -> {
-                    val target = writable(dir)
-                    copyWithin(doc(path), target, freeName(phone.list(target).map { it.name }, doc(path).name))
+                isPhone(path) && target != null && taken != null -> {
+                    val srcPath = inPhone(path)
+                    val src = phone.find(srcPath, folders) ?: throw IOException("no $srcPath")
+                    val name = freeName(taken, src.name)
+                    if (move && src.tree == target.tree && name == src.name) {
+                        val moved =
+                            runCatching {
+                                val srcParent = doc("$PHONE/${srcPath.substringBeforeLast('/')}")
+                                phone.moveDocument(src, srcParent, target)
+                            }.getOrNull()
+                        if (moved != null) {
+                            taken += name
+                            continue
+                        }
+                    }
+                    val made = copyWithin(src, target, name)
+                    taken += name
+                    if (move) {
+                        try {
+                            delete(path)
+                        } catch (e: Throwable) {
+                            runCatching { phone.delete(made) }
+                            throw e
+                        }
+                    }
                 }
                 isPhone(path) -> {
-                    val src = doc(path)
-                    phone.copyIn(src, File(guest.host(dir), guest.freeName(guest.resolve(dir), src.name)))
+                    val srcPath = inPhone(path)
+                    val src = phone.find(srcPath, folders) ?: throw IOException("no $srcPath")
+                    val destDir = guest.resolve(dir)
+                    val destName = guest.freeName(destDir, src.name)
+                    val destPath = guest.child(destDir, destName)
+                    phone.copyIn(src, guest.host(destPath, followLast = false))
+                    if (move) {
+                        try {
+                            delete(path)
+                        } catch (e: Throwable) {
+                            runCatching { guest.delete(destPath) }
+                            throw e
+                        }
+                    }
                 }
                 else -> {
                     // A phone folder can't hold a link.
-                    val target = writable(dir)
-                    phone.copyOut(guest.host(path), target, freeName(phone.list(target).map { it.name }, path.substringAfterLast('/')))
+                    val phoneTarget = target ?: writable(dir)
+                    val phoneTaken = taken ?: phone.list(phoneTarget).mapTo(HashSet()) { d -> d.name }
+                    val name = freeName(phoneTaken, path.substringAfterLast('/'))
+                    val made = phone.copyOut(guest.host(path), phoneTarget, name, knownFree = true)
+                    phoneTaken += name
+                    if (move) {
+                        try {
+                            delete(path)
+                        } catch (e: Throwable) {
+                            runCatching { phone.delete(made) }
+                            throw e
+                        }
+                    }
                 }
             }
-            if (move) delete(path)
         }
     }
 
@@ -104,18 +151,15 @@ internal class FilesFs(
         src: PhoneFolders.Doc,
         dir: PhoneFolders.Doc,
         name: String,
-    ) {
-        if (src.isDir) {
-            val made = phone.mkdir(dir, name)
+    ): PhoneFolders.Doc {
+        if (!src.isDir) return phone.copyDocument(src, dir, name, knownFree = true)
+        val made = phone.mkdirFresh(dir, name)
+        try {
             for (c in phone.list(src)) copyWithin(c, made, c.name)
-        } else {
-            val tmp = File.createTempFile("copy", null)
-            try {
-                phone.copyIn(src, tmp)
-                phone.copyOut(tmp, dir, name)
-            } finally {
-                tmp.delete()
-            }
+            return made
+        } catch (e: Throwable) {
+            runCatching { phone.delete(made) }
+            throw e
         }
     }
 

@@ -176,7 +176,12 @@ class GuestFs(
                 if (parent(srcResolved) == destDir) continue
                 runCatching { Files.move(src.toPath(), dest.toPath()) }.getOrElse {
                     copyHost(src, dest)
-                    deleteHost(src)
+                    try {
+                        deleteHost(src)
+                    } catch (e: Throwable) {
+                        runCatching { deleteHost(dest) }
+                        throw e
+                    }
                 }
             } else {
                 copyHost(src, dest)
@@ -197,10 +202,27 @@ class GuestFs(
         when {
             Files.isSymbolicLink(p) -> Files.createSymbolicLink(dest.toPath(), Files.readSymbolicLink(p))
             Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS) -> {
-                dest.mkdir()
-                src.listFiles()?.forEach { copyHost(it, File(dest, it.name)) }
+                if (!dest.mkdir() && !dest.isDirectory) throw IOException("cannot create ${dest.name}")
+                try {
+                    val children = src.listFiles() ?: throw IOException("cannot read ${src.name}")
+                    for (child in children) copyHost(child, File(dest, child.name))
+                } catch (e: Throwable) {
+                    runCatching { deleteHost(dest) }
+                    throw e
+                }
             }
-            else -> Files.copy(p, dest.toPath(), StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS)
+            else -> {
+                val parentDir = dest.parentFile ?: throw IOException("no destination folder")
+                val tmp = File.createTempFile(".copy-", ".part", parentDir)
+                try {
+                    Files.copy(p, tmp.toPath(), StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS)
+                    runCatching { tmp.setLastModified(src.lastModified()) }
+                    Files.move(tmp.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                } catch (e: Throwable) {
+                    tmp.delete()
+                    throw e
+                }
+            }
         }
     }
 

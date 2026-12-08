@@ -92,6 +92,7 @@ fun FilesScreen(
     var viewing by remember { mutableStateOf<File?>(null) }
     var dialog by remember { mutableStateOf<FileDialog?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var pasting by remember { mutableStateOf(false) }
     val atPhoneFolders = path == FilesFs.PHONE + "/"
 
     val entries by produceState<List<GuestEntry>?>(null, path, showHidden, reload, runtime.phoneFolders.changes) {
@@ -336,11 +337,27 @@ fun FilesScreen(
                     paste,
                     count = clip.size,
                     cut = FileClipboard.cut,
-                    onCancel = { FileClipboard.paths = emptyList() },
+                    busy = pasting,
+                    onCancel = { if (!pasting) FileClipboard.paths = emptyList() },
                     onPaste = {
+                        if (pasting) return@PasteBar
                         val cut = FileClipboard.cut
-                        FileClipboard.paths = emptyList()
-                        operate { fs.paste(clip, path, move = cut) }
+                        val items = clip.toList()
+                        pasting = true
+                        scope.launch {
+                            try {
+                                val error = withContext(Dispatchers.IO) { runCatching { fs.paste(items, path, move = cut) }.exceptionOrNull() }
+                                if (error == null) {
+                                    FileClipboard.paths = emptyList()
+                                } else {
+                                    toast(error.message ?: resources.getString(R.string.files_failed))
+                                }
+                            } finally {
+                                pasting = false
+                                selected.clear()
+                                reload++
+                            }
+                        }
                     },
                 )
             }

@@ -2,7 +2,7 @@
 # Linux KernelSU chroot entrypoint for Omalauncher.
 
 RAW_ROOTFS=$1
-ROOTFS=$1
+ROOTFS=$(realpath "$RAW_ROOTFS" 2>/dev/null || printf '%s' "$RAW_ROOTFS")
 TMP_DIR=$2
 RUNTIME_DIR=$3
 APP_GID=$4
@@ -20,7 +20,29 @@ log_err() {
 }
 
 is_mounted() {
-  grep -Fq " $1 " /proc/mounts 2>/dev/null
+  target=$1
+  if [ -r /proc/self/mountinfo ]; then
+    while read -r _id _pid _dev _root mp _rest; do
+      [ "$mp" = "$target" ] && return 0
+    done </proc/self/mountinfo
+    return 1
+  fi
+  grep -Fq " $target " /proc/mounts 2>/dev/null
+}
+
+is_private_dev_tmpfs() {
+  target="$ROOTFS/dev"
+  if [ -r /proc/self/mountinfo ]; then
+    while read -r _id _pid _dev _root mp _rest; do
+      if [ "$mp" = "$target" ]; then
+        case "$_rest" in
+          *' - tmpfs '*) return 0 ;;
+        esac
+      fi
+    done </proc/self/mountinfo
+    return 1
+  fi
+  grep -Fq " $target tmpfs " /proc/mounts 2>/dev/null
 }
 
 bind_dir() {
@@ -56,6 +78,50 @@ copy_dev_node() {
     rm -f "$target" 2>/dev/null || true
     cp -a "/dev/$node" "$target" 2>>"$LOG_FILE" || true
   fi
+}
+
+sync_char_node() {
+  src=$1
+  dst=$2
+  mode=$3
+  [ -c "$src" ] || return 0
+  src_dev=$(stat -c '%t:%T' "$src" 2>/dev/null || true)
+  dst_dev=$(stat -c '%t:%T' "$dst" 2>/dev/null || true)
+  if [ ! -c "$dst" ] || [ -z "$src_dev" ] || [ "$src_dev" != "$dst_dev" ]; then
+    rm -f "$dst" 2>/dev/null || true
+    cp -a "$src" "$dst" 2>>"$LOG_FILE" || true
+  fi
+  if [ -n "$mode" ] && [ -c "$dst" ]; then
+    chmod "$mode" "$dst" 2>/dev/null || true
+  fi
+}
+
+ensure_gpu_dev_nodes() {
+  is_private_dev_tmpfs || return 0
+  for n in mali0 kgsl-3d0; do
+    [ -c "/dev/$n" ] && sync_char_node "/dev/$n" "$ROOTFS/dev/$n" 666
+  done
+  if [ -d /dev/dma_heap ] && ! is_mounted "$ROOTFS/dev/dma_heap"; then
+    mkdir -p "$ROOTFS/dev/dma_heap" 2>/dev/null || true
+    chmod 755 "$ROOTFS/dev/dma_heap" 2>/dev/null || true
+    for dh in /dev/dma_heap/*; do
+      [ -c "$dh" ] || continue
+      dh_name=${dh##*/}
+      case "$dh_name" in
+        system | system-uncached) sync_char_node "$dh" "$ROOTFS/dev/dma_heap/$dh_name" 666 ;;
+        *) sync_char_node "$dh" "$ROOTFS/dev/dma_heap/$dh_name" "" ;;
+      esac
+    done
+  fi
+}
+
+ensure_chrome_sandbox() {
+  for sb in "$ROOTFS"/opt/brave.com/*/chrome-sandbox "$ROOTFS/usr/lib/chromium/chrome-sandbox"; do
+    if [ -f "$sb" ]; then
+      chown 0:0 "$sb" 2>/dev/null || true
+      chmod 4755 "$sb" 2>/dev/null || true
+    fi
+  done
 }
 
 setup_mounts() {
@@ -95,6 +161,15 @@ setup_mounts() {
 
   mkdir -p "$ROOTFS/proc" "$ROOTFS/sys" "$ROOTFS/dev" "$ROOTFS/tmp" "$ROOTFS/run/user/0" 2>>"$LOG_FILE" || true
 
+  if ! is_mounted "$ROOTFS" && ! is_mounted "$RAW_ROOTFS"; then
+    mount -o bind "$ROOTFS" "$ROOTFS" 2>>"$LOG_FILE" || true
+  fi
+  if is_mounted "$ROOTFS"; then
+    mount -o remount,bind,suid,dev "$ROOTFS" 2>>"$LOG_FILE" || true
+  elif is_mounted "$RAW_ROOTFS"; then
+    mount -o remount,bind,suid,dev "$RAW_ROOTFS" 2>>"$LOG_FILE" || true
+  fi
+
   if ! is_mounted "$ROOTFS/proc"; then
     mount -t proc proc "$ROOTFS/proc" 2>>"$LOG_FILE" || mount -o bind /proc "$ROOTFS/proc" 2>>"$LOG_FILE" || {
       log_err "failed to mount $ROOTFS/proc"
@@ -115,7 +190,7 @@ setup_mounts() {
       ln -sfn /proc/self/fd/0 "$ROOTFS/dev/stdin" 2>/dev/null || true
       ln -sfn /proc/self/fd/1 "$ROOTFS/dev/stdout" 2>/dev/null || true
       ln -sfn /proc/self/fd/2 "$ROOTFS/dev/stderr" 2>/dev/null || true
-      for n in null zero full random urandom tty ptmx ashmem mali0 kgsl-3d0 ion tun dri dma_heap kvm vhost-vsock fuse loop-control; do
+      for n in null zero full random urandom tty ptmx ashmem mali0 kgsl-3d0 ion tun dri kvm vhost-vsock fuse loop-control; do
         copy_dev_node "$n"
       done
       mkdir -p "$ROOTFS/dev/net" 2>/dev/null || true
@@ -141,6 +216,8 @@ setup_mounts() {
     fi
   fi
 
+  ensure_gpu_dev_nodes
+
   mkdir -p "$ROOTFS/dev/pts" "$ROOTFS/dev/shm" 2>/dev/null || true
   if [ "$fresh_dev" = "1" ] || [ ! -e "$ROOTFS/dev/pts/ptmx" ] || ! is_mounted "$ROOTFS/dev/pts"; then
     mount -o bind /dev/pts "$ROOTFS/dev/pts" 2>>"$LOG_FILE" || {
@@ -150,10 +227,9 @@ setup_mounts() {
   fi
 
   bind_dir "$TMP_DIR" "$ROOTFS/tmp" 2 || return 1
-  if [ "$fresh_dev" = "1" ]; then
-    mount -o bind "$TMP_DIR" "$ROOTFS/dev/shm" 2>>"$LOG_FILE" || true
-  else
-    bind_dir "$TMP_DIR" "$ROOTFS/dev/shm" 0 || true
+  if [ "$fresh_dev" = "1" ] || ! is_mounted "$ROOTFS/dev/shm"; then
+    mount -t tmpfs -o mode=1777,nosuid,nodev,size=512m tmpfs "$ROOTFS/dev/shm" 2>>"$LOG_FILE" \
+      || bind_dir "$TMP_DIR" "$ROOTFS/dev/shm" 2 || true
   fi
   # Wayland and XDG clients expect XDG_RUNTIME_DIR to stay 0700 rather than group-writable.
   bind_dir "$RUNTIME_DIR" "$ROOTFS/run/user/0" 0 || return 1
@@ -201,6 +277,7 @@ setup_mounts() {
     done
   fi
 
+  ensure_chrome_sandbox
   : >"$ROOTFS/dev/.omalauncher-ready" 2>/dev/null || true
 
   rm -rf "$LOCK_DIR" 2>/dev/null || true
@@ -303,9 +380,7 @@ ensure_wayland_sepolicy() {
 if [ ! -e "$ROOTFS/dev/.omalauncher-ready" ] || [ ! -e "$ROOTFS/proc/self" ]; then
   setup_mounts || exit 1
 else
-  for n in mali0 kgsl-3d0; do
-    [ -e "/dev/$n" ] && [ ! -e "$ROOTFS/dev/$n" ] && copy_dev_node "$n"
-  done
+  ensure_gpu_dev_nodes
 fi
 
 if [ ! -e "$ROOTFS/dev/.omalauncher-ctx-ready" ]; then
@@ -333,8 +408,13 @@ if [ -z "$CHROOT_BIN" ] || [ ! -x "$CHROOT_BIN" ]; then
   exit 127
 fi
 
+GUEST_XDG_RUNTIME_DIR="/run/user/0"
 USER_NAME="root"
-if [ "${OMALAUNCHER_DROP_UID:-0}" = "1" ] && [ "${APP_GID:-0}" -gt 0 ] 2>/dev/null && [ -x "$ROOTFS/usr/bin/setpriv" ]; then
+if [ "${OMALAUNCHER_DROP_UID:-0}" = "1" ]; then
+  if [ "${APP_GID:-0}" -le 0 ] 2>/dev/null || [ ! -x "$ROOTFS/usr/bin/setpriv" ]; then
+    log_err "cannot drop uid for guest app"
+    exit 1
+  fi
   USER_NAME="oma"
   if ! grep -q ":x:${APP_GID}:" "$ROOTFS/etc/passwd" 2>/dev/null; then
     printf 'oma:x:%s:%s::/root:/bin/bash\n' "$APP_GID" "$APP_GID" >>"$ROOTFS/etc/passwd" 2>/dev/null || true
@@ -348,12 +428,54 @@ if [ "${OMALAUNCHER_DROP_UID:-0}" = "1" ] && [ "${APP_GID:-0}" -gt 0 ] 2>/dev/nu
   if ! grep -q ":1023:" "$ROOTFS/etc/group" 2>/dev/null; then
     printf 'aid_media_rw:x:1023:\n' >>"$ROOTFS/etc/group" 2>/dev/null || true
   fi
-  if [ ! -e "$ROOTFS/dev/.omalauncher-uid-fixed-v2" ]; then
-    for rel in .mozilla .config/chromium .config/google-chrome .config/Code .cache/mozilla .cache/chromium .cache/mesa_shader_cache .local/share/pki; do
+  GUEST_XDG_RUNTIME_DIR="/run/user/$APP_GID"
+  OMA_RUN="$ROOTFS$GUEST_XDG_RUNTIME_DIR"
+  mkdir -p "$OMA_RUN" 2>/dev/null || true
+  chown "$APP_GID:$APP_GID" "$OMA_RUN" 2>/dev/null || true
+  chmod 700 "$OMA_RUN" 2>/dev/null || true
+  for s in "$ROOTFS"/run/user/0/wayland-* "$ROOTFS"/run/user/0/pipewire-* "$ROOTFS"/run/user/0/bus "$ROOTFS"/run/user/0/sway-ipc.*.sock; do
+    case "$s" in
+      *.lock) continue ;;
+    esac
+    if [ -S "$s" ]; then
+      s_base=${s##*/}
+      ln -sfn "/run/user/0/$s_base" "$OMA_RUN/$s_base" 2>/dev/null || true
+      chown -h "$APP_GID:$APP_GID" "$OMA_RUN/$s_base" 2>/dev/null || true
+    fi
+  done
+  if [ -S "$ROOTFS/run/user/0/pulse/native" ]; then
+    mkdir -p "$OMA_RUN/pulse" 2>/dev/null || true
+    chown "$APP_GID:$APP_GID" "$OMA_RUN/pulse" 2>/dev/null || true
+    chmod 700 "$OMA_RUN/pulse" 2>/dev/null || true
+    ln -sfn /run/user/0/pulse/native "$OMA_RUN/pulse/native" 2>/dev/null || true
+    chown -h "$APP_GID:$APP_GID" "$OMA_RUN/pulse/native" 2>/dev/null || true
+  fi
+  if [ ! -e "$ROOTFS/dev/.omalauncher-uid-fixed-v4" ]; then
+    ensure_chrome_sandbox
+    for rel in .mozilla .config/chromium .config/google-chrome .config/Code .config/BraveSoftware .cache/mozilla .cache/chromium .cache/BraveSoftware .cache/mesa_shader_cache .cache/mise .cache/omarchy .cache/flea .local/share/pki .local/state/flea Downloads; do
       target="$ROOTFS/root/$rel"
       [ -e "$target" ] && find "$target" -user 0 -exec chown -h "$APP_GID:$APP_GID" {} + 2>/dev/null || true
     done
-    : >"$ROOTFS/dev/.omalauncher-uid-fixed-v2" 2>/dev/null || true
+    for rel in .cache/mise .cache/omarchy .cache/flea Downloads; do
+      target="$ROOTFS/root/$rel"
+      if [ -d "$target" ]; then
+        find "$target" -type d -exec chgrp "$APP_GID" {} + -exec chmod g+rws {} + 2>/dev/null || true
+        find "$target" -type f -exec chgrp "$APP_GID" {} + -exec chmod g+rw {} + 2>/dev/null || true
+      fi
+    done
+    if [ -x "$ROOTFS/usr/bin/setfacl" ]; then
+      "$CHROOT_BIN" "$ROOTFS" /bin/sh -c '
+        gid=$1
+        for rel in .cache/mise .cache/omarchy .cache/flea Downloads; do
+          d="/root/$rel"
+          if [ -d "$d" ]; then
+            /usr/bin/setfacl -R -m "u:${gid}:rwX,g:${gid}:rwX" "$d" 2>/dev/null || true
+            find "$d" -type d -exec /usr/bin/setfacl -m "d:u:${gid}:rwX,d:g:${gid}:rwX" {} + 2>/dev/null || true
+          fi
+        done
+      ' _ "$APP_GID" 2>/dev/null || true
+    fi
+    : >"$ROOTFS/dev/.omalauncher-uid-fixed-v4" 2>/dev/null || true
   fi
 fi
 
@@ -372,7 +494,7 @@ set -- \
   BROWSER="xdg-open" \
   EDITOR="${OMALAUNCHER_EDITOR:-omarchy-edit}" \
   VISUAL="${OMALAUNCHER_EDITOR:-omarchy-edit}" \
-  XDG_RUNTIME_DIR="/run/user/0" \
+  XDG_RUNTIME_DIR="$GUEST_XDG_RUNTIME_DIR" \
   DBUS_SESSION_BUS_ADDRESS="${OMALAUNCHER_DBUS:-unix:path=/run/user/0/bus}" \
   PULSE_SERVER="unix:/run/user/0/pulse/native" \
   GIT_CONFIG_COUNT="1" \

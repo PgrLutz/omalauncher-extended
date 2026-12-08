@@ -87,4 +87,47 @@ class GuestFsTest {
         assertFalse(Files.exists(File(root, "root/abs").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
         assertTrue(File(own, "x.owl.json").isFile)
     }
+
+    @Test fun failedCutAndPasteKeepsOriginalFile() {
+        val src = file("/root/keep.txt", "precious")
+        val destDir = File(root, "locked").apply { mkdirs() }
+        assertTrue(destDir.setWritable(false))
+        try {
+            val failed = runCatching { fs.paste(listOf("/root/keep.txt"), "/locked", move = true) }
+            assertTrue(failed.isFailure)
+            assertTrue(src.isFile)
+            assertEquals("precious", src.readText())
+            assertTrue(destDir.list().orEmpty().none { it.startsWith(".copy-") && it.endsWith(".part") })
+        } finally {
+            destDir.setWritable(true)
+        }
+
+        val srcDir = File(root, "ro-src").apply { mkdirs() }
+        val guarded = file("/ro-src/guarded.txt", "stay")
+        val openDest = File(root, "open-dest").apply { mkdirs() }
+        assertTrue(srcDir.setWritable(false))
+        try {
+            val failed = runCatching { fs.paste(listOf("/ro-src/guarded.txt"), "/open-dest", move = true) }
+            assertTrue(failed.isFailure)
+            assertTrue(guarded.isFile)
+            assertEquals("stay", guarded.readText())
+            assertEquals(0, openDest.list()!!.size)
+        } finally {
+            srcDir.setWritable(true)
+        }
+    }
+
+    @Test fun copyAndMoveLeaveNoTempFiles() {
+        file("/root/sub/item.txt", "hello")
+        val dst = File(root, "dst").apply { mkdirs() }
+        fs.paste(listOf("/root/sub"), "/dst", move = false)
+        assertEquals("hello", File(root, "root/sub/item.txt").readText())
+        assertEquals("hello", File(root, "dst/sub/item.txt").readText())
+        assertTrue(File(root, "dst/sub").list()!!.none { it.startsWith(".copy-") && it.endsWith(".part") })
+
+        fs.paste(listOf("/root/sub"), "/dst", move = true)
+        assertFalse(File(root, "root/sub").exists())
+        assertEquals("hello", File(root, "dst/sub (copy)/item.txt").readText())
+        assertTrue(dst.list()!!.none { it.startsWith(".copy-") && it.endsWith(".part") })
+    }
 }
