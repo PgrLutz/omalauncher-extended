@@ -517,6 +517,31 @@ ensure_wayland_sepolicy() {
   fi
 }
 
+reopen_ksu_pty() {
+  for fd in 0 1 2; do
+    [ -t "$fd" ] || continue
+    tty_link=$(readlink "/proc/self/fd/$fd" 2>/dev/null || true)
+    case "$tty_link" in
+      /dev/pts/[0-9]* | "$ROOTFS"/dev/pts/[0-9]* | "$RAW_ROOTFS"/dev/pts/[0-9]*)
+        tty_num=${tty_link##*/}
+        case "$tty_num" in
+          *[!0-9]* | '') continue ;;
+        esac
+        real_tty="$HOST_DEV_DIR/pts/$tty_num"
+        [ -c "$real_tty" ] || continue
+        fd_rdev=$(stat -L -c '%t:%T' "/proc/self/fd/$fd" 2>/dev/null || true)
+        [ "$fd_rdev" = "0:0" ] || continue
+        ( : <>"$real_tty" ) 2>/dev/null || continue
+        case "$fd" in
+          0) exec 0<>"$real_tty" ;;
+          1) exec 1<>"$real_tty" ;;
+          2) exec 2<>"$real_tty" ;;
+        esac
+        ;;
+    esac
+  done
+}
+
 if [ "${OMALAUNCHER_PROBE_GPU_ENV:-0}" = "1" ]; then
   resolve_graphics_env
   printf '%s\n' "$RESOLVED_GRAPHICS_ENV"
@@ -666,6 +691,8 @@ if [ -n "$RESOLVED_GRAPHICS_ENV" ]; then
   done
   IFS=$old_ifs
 fi
+
+reopen_ksu_pty
 
 TARGET_CTX=""
 if [ -r "$ROOTFS/dev/.omalauncher-ctx" ]; then

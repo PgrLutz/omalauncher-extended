@@ -9,12 +9,14 @@ import androidx.compose.animation.core.spring
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.Dispatchers
 import dev.omalauncher.Runtime
 import dev.omalauncher.ui.settings.SettingsPage
@@ -64,7 +66,18 @@ class LauncherState {
 
     var currentPage by mutableIntStateOf(1)
 
-    var query by mutableStateOf("")
+    val queryState = TextFieldState()
+
+    var query: String
+        get() = queryState.text.toString()
+        set(value) {
+            if (queryState.text.toString() != value) {
+                queryState.edit {
+                    replace(0, length, value)
+                    selection = TextRange(value.length)
+                }
+            }
+        }
 
     var promptRequest by mutableStateOf<PromptRequest?>(null)
 

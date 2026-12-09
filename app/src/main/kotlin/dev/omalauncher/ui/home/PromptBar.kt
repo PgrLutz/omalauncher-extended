@@ -24,8 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
@@ -82,6 +82,7 @@ import dev.omalauncher.Runtime
 import dev.omalauncher.linux.Agent
 import dev.omalauncher.linux.agentInvocation
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.gestures.detectTapGestures
 import dev.omalauncher.system.SearchIntents
 import dev.omalauncher.system.hasPermission
@@ -208,7 +209,7 @@ internal fun PromptBar(
         when (state.promptRequest) {
             PromptRequest.Type -> {
                 if (!panelShown) state.open()
-                focus.requestFocus()
+                if (!focused) focus.requestFocus()
                 keyboard?.show()
             }
             PromptRequest.Send -> send(text)
@@ -228,8 +229,10 @@ internal fun PromptBar(
                 LauncherStyle.drawerKeyboard &&
                     runtime.widgets.drawerPanel()?.let { runtime.widgets.panelInstance(it) }?.second?.program?.keyboard != false
             if (openKeyboard) {
-                focus.requestFocus()
-                keyboard?.show()
+                if (!focused) {
+                    focus.requestFocus()
+                    keyboard?.show()
+                }
             } else if (!focused) {
                 keyboard?.hide()
             }
@@ -237,6 +240,9 @@ internal fun PromptBar(
             focusManager.clearFocus()
             keyboard?.hide()
         }
+    }
+    LaunchedEffect(state.queryState) {
+        snapshotFlow { state.queryState.text.toString() }.drop(1).collect { speech.error = null }
     }
     BackHandler(enabled = speech.listening) { speech.cancel() }
 
@@ -271,7 +277,7 @@ internal fun PromptBar(
             .focusProperties { if (!panelShown && !(LauncherStyle.recentApps && recentApps(runtime, 1).isNotEmpty())) up = state.homeEntry }
             .pointerInput(Unit) {
                 detectTapGestures {
-                    focus.requestFocus()
+                    if (!focused) focus.requestFocus()
                     keyboard?.show()
                 }
             }.padding(start = EdgeGap, top = topPad, end = EdgeGap, bottom = bottomPad),
@@ -299,19 +305,14 @@ internal fun PromptBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AgentName(runtime, agentsOpen, onToggle = { agentsOpen = !agentsOpen }, onManage = ::manageAgents)
-                val shown = if (listening) speech.text else text
                 BasicTextField(
-                    value = shown,
-                    onValueChange = {
-                        if (!listening) state.query = it
-                        speech.error = null
-                    },
+                    state = state.queryState,
                     readOnly = listening,
-                    maxLines = 5,
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
                     textStyle = Mono.copy(fontSize = TextSize.Item, color = if (listening) Palette.accent else Palette.foreground),
                     cursorBrush = SolidColor(Palette.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                    onKeyboardAction = { submit() },
                     modifier =
                         Modifier
                             .weight(1f)
@@ -344,23 +345,27 @@ internal fun PromptBar(
                                 }
                                 true
                             },
-                    decorationBox = { inner ->
+                    decorator = { inner ->
                         Box(Modifier.padding(vertical = 12.dp)) {
-                        if (shown.isEmpty()) {
-                            val hint =
-                                when {
-                                    listening -> stringResource(R.string.prompt_listening)
-                                    else -> stringResource(R.string.prompt_hint_search)
+                            if (listening) {
+                                val shown = speech.text
+                                if (shown.isEmpty()) {
+                                    BasicText(stringResource(R.string.prompt_listening), style = Mono.copy(color = Palette.muted, fontSize = TextSize.Item), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                } else {
+                                    BasicText(shown, style = Mono.copy(color = Palette.accent, fontSize = TextSize.Item), maxLines = 5)
                                 }
-                            BasicText(hint, style = Mono.copy(color = Palette.muted, fontSize = TextSize.Item), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        inner()
+                            } else {
+                                if (text.isEmpty()) {
+                                    BasicText(stringResource(R.string.prompt_hint_search), style = Mono.copy(color = Palette.muted, fontSize = TextSize.Item), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                inner()
+                            }
                         }
                     },
                 )
                 if (text.isNotEmpty() && !listening) ClearTextButton { state.query = "" }
-                val enter = drawer()?.enterHint() ?: stringResource(R.string.prompt_enter_search)
                 if (text.isNotBlank() && !listening) {
+                    val enter = drawer()?.enterHint() ?: stringResource(R.string.prompt_enter_search)
                     if (enter.isNotEmpty()) {
                         Box(
                             Modifier.clickable(onClick = ::submit).padding(horizontal = 8.dp, vertical = 12.dp),

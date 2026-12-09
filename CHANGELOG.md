@@ -6,6 +6,13 @@ Dates are when the build was uploaded to Play.
 
 ## Unreleased
 
+## 1.19.0-ext.2 (versionCode 72) – 2026-12-09
+
+- **KernelSU `omaterminal` PTY fix (`enter_chroot.sh`):**
+  - Added `reopen_ksu_pty()` to reopen inherited `0:0` KernelSU PTY file descriptors against real `/dev/pts/<N>` character nodes before `chroot`, fixing `tty: ttyname error: Inappropriate ioctl for device` in login shells (`terminal.user-mode = true`, `/etc/profile.d/gpm.sh`) and restoring `ttyname(0)` for both `root` and `alarm`.
+- **Home search bar input stability (`LauncherState.kt`, `PromptBar.kt`):**
+  - Migrated `PromptBar` and `LauncherState.query` from stateless `BasicTextField(value: String)` to Compose `TextFieldState`, prevented redundant `focus.requestFocus()` / `keyboard?.show()` restarts while already focused, cleared `speech.error` reactively via `snapshotFlow`, and deferred `drawer()?.enterHint()` until a non-blank query is entered.
+
 ## 1.19.0-ext.1 (versionCode 71) – 2026-12-09
 
 - **Upstream sync (`1.18.0` + `1.19.0`, 30 commits from `SimonSchubert/omalauncher:main`):**
