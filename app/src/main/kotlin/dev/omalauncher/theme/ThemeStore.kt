@@ -154,9 +154,12 @@ class ThemeStore(
     var liveWallpaperActive by mutableStateOf(false)
         private set
 
+    var staticWallpaper by mutableStateOf(false)
+        private set
+
     suspend fun refreshLiveWallpaper() {
         liveWallpaperActive = WallpaperManager.getInstance(context).wallpaperInfo?.packageName == context.packageName
-        if (!liveWallpaperActive && wallpaper == null) wallpaper = decodeWallpaper(background)
+        if (!liveWallpaperActive && !staticWallpaper && wallpaper == null) wallpaper = decodeWallpaper(background)
     }
 
     private suspend fun decodeWallpaper(file: File?) = file?.let { withContext(Dispatchers.IO) { decodeForScreen(it, context)?.asImageBitmap() } }
@@ -167,14 +170,19 @@ class ThemeStore(
             .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(context, OmarchyWallpaperService::class.java))
 
     suspend fun setSystemWallpaper() {
-        val file = background ?: return
-        withContext(Dispatchers.IO) {
-            val bmp = decodeForScreen(file, context) ?: return@withContext
-            runCatching {
-                WallpaperManager.getInstance(context)
-                    .setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
-            }.onFailure { Log.e(TAG, "setBitmap failed", it) }
-        }
+        val file = background ?: current?.backgrounds()?.firstOrNull() ?: return
+        val set =
+            withContext(Dispatchers.IO) {
+                val bmp = decodeForScreen(file, context) ?: return@withContext false
+                runCatching {
+                    WallpaperManager.getInstance(context)
+                        .setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
+                }.onFailure { Log.e(TAG, "setBitmap failed", it) }.isSuccess
+            }
+        if (!set) return
+        staticWallpaper = true
+        prefs.edit { putBoolean(STATIC_WALLPAPER, true) }
+        wallpaper = null
         refreshLiveWallpaper()
     }
 
@@ -203,9 +211,10 @@ class ThemeStore(
         val bg = style.style[Style.BACKGROUND]?.let(theme::backgroundNamed) ?: theme.backgrounds().firstOrNull()
         val stale = wallpaper != null && bg != background
         background = bg
+        staticWallpaper = prefs.getBoolean(STATIC_WALLPAPER, false)
         if (bg != null && isLinux()) withContext(Dispatchers.IO) { runCatching { guest.linkBackground(bg) } }
         refreshLiveWallpaper()
-        if (stale && !liveWallpaperActive) wallpaper = decodeWallpaper(bg)
+        if (stale && !liveWallpaperActive && !staticWallpaper) wallpaper = decodeWallpaper(bg)
     }
 
     suspend fun reload() {
@@ -406,7 +415,8 @@ class ThemeStore(
 
     private suspend fun showBackground(file: File?) {
         background = file
-        wallpaper = if (liveWallpaperActive) null else decodeWallpaper(file)
+        val systemOwns = liveWallpaperActive || staticWallpaper
+        wallpaper = if (systemOwns) null else decodeWallpaper(file)
         if (file != null && isLinux()) {
             withContext(Dispatchers.IO) {
                 guest.linkBackground(file)
@@ -414,6 +424,7 @@ class ThemeStore(
             }
         }
         changeListeners.forEach { it() }
+        if (staticWallpaper && loaded) setSystemWallpaper()
     }
 
     suspend fun followStyle() {
@@ -493,6 +504,7 @@ class ThemeStore(
 
         private const val RENDERED_BY = "rendered_by"
         private const val DEFAULT_THEME = "tokyo-night"
+        private const val STATIC_WALLPAPER = "static_wallpaper"
 
         val changeListeners = CopyOnWriteArraySet<() -> Unit>()
 
