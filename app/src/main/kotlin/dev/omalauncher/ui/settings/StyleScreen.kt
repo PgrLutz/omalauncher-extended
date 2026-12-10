@@ -452,8 +452,8 @@ private fun BackgroundSection(
     Row(
         Modifier
             .fillMaxWidth()
-            // Some phones (Android Go) have no live wallpaper picker.
-            .clickable(enabled = !store.liveWallpaperActive) { runCatching { context.startActivity(store.liveWallpaperIntent()) } }
+            // HiOS composites a live wallpaper surface offset across rotations.
+            .clickable { scope.launch { store.setSystemWallpaper() } }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

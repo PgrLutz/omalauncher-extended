@@ -166,6 +166,18 @@ class ThemeStore(
         Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
             .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(context, OmarchyWallpaperService::class.java))
 
+    suspend fun setSystemWallpaper() {
+        val file = background ?: return
+        withContext(Dispatchers.IO) {
+            val bmp = decodeForScreen(file, context) ?: return@withContext
+            runCatching {
+                WallpaperManager.getInstance(context)
+                    .setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
+            }.onFailure { Log.e(TAG, "setBitmap failed", it) }
+        }
+        refreshLiveWallpaper()
+    }
+
     fun hasCurrentRelease() = release.isCurrent()
 
     var loaded by mutableStateOf(false)
