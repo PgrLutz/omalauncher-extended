@@ -1,31 +1,47 @@
 package dev.omalauncher.theme
 
 import android.app.WallpaperColors
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.service.wallpaper.WallpaperService
+import android.view.Display
 import android.view.SurfaceHolder
 import androidx.core.graphics.toColorInt
 import dev.omalauncher.ui.decodeForScreen
-import dev.omalauncher.ui.wallpaperCrop
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /**
  * Android 12+ derives the system color scheme (quick settings, notifications,
  * Settings, keyboard, dynamic-color apps) from the colors the wallpaper reports.
  */
 class OmarchyWallpaperService : WallpaperService() {
-    override fun onCreateEngine(): Engine = OmarchyEngine()
+    private var engine: OmarchyEngine? = null
+
+    override fun onCreateEngine(): Engine = OmarchyEngine().also { engine = it }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        engine?.drawFromOutside()
+    }
+
+    override fun onDestroy() {
+        engine = null
+        super.onDestroy()
+    }
 
     private inner class OmarchyEngine : Engine() {
         private val main = Handler(Looper.getMainLooper())
         private val decoder = Executors.newSingleThreadExecutor()
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val displays = getSystemService(DisplayManager::class.java)
 
         private var colors: Map<String, String> = emptyMap()
         private var bitmap: Bitmap? = null
@@ -35,14 +51,29 @@ class OmarchyWallpaperService : WallpaperService() {
 
         private val onThemeChanged: () -> Unit = { main.post { reload() } }
 
+        private val onDisplayChanged =
+            object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) = Unit
+
+                override fun onDisplayRemoved(displayId: Int) = Unit
+
+                override fun onDisplayChanged(displayId: Int) {
+                    if (displayId == Display.DEFAULT_DISPLAY) main.post { draw() }
+                }
+            }
+
+        fun drawFromOutside() = draw()
+
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
             setOffsetNotificationsEnabled(true)
             ThemeStore.changeListeners.add(onThemeChanged)
+            displays?.registerDisplayListener(onDisplayChanged, main)
             reload()
         }
 
         override fun onDestroy() {
+            displays?.unregisterDisplayListener(onDisplayChanged)
             ThemeStore.changeListeners.remove(onThemeChanged)
             decoder.shutdownNow()
             super.onDestroy()
@@ -94,15 +125,32 @@ class OmarchyWallpaperService : WallpaperService() {
             }
         }
 
+        private fun viewport(
+            canvasWidth: Int,
+            canvasHeight: Int,
+        ): Pair<Int, Int> {
+            val metrics = this@OmarchyWallpaperService.resources.displayMetrics
+            val width = metrics.widthPixels
+            val height = metrics.heightPixels
+            return if (width > 0 && height > 0) width to height else canvasWidth to canvasHeight
+        }
+
         private fun draw() {
             val holder = surfaceHolder
             val canvas = runCatching { holder.lockHardwareCanvas() }.getOrNull() ?: return
             try {
                 canvas.drawColor(color("background", Color.BLACK))
-                bitmap?.let { bmp ->
-                    val src = wallpaperCrop(bmp.width, bmp.height, canvas.width, canvas.height, xOffset)
-                    canvas.drawBitmap(bmp, src, Rect(0, 0, canvas.width, canvas.height), paint)
-                }
+                val bmp = bitmap ?: return
+                val (viewWidth, viewHeight) = viewport(canvas.width, canvas.height)
+                val scale = maxOf(viewWidth / bmp.width.toFloat(), viewHeight / bmp.height.toFloat())
+                val drawWidth = (bmp.width * scale).roundToInt()
+                val drawHeight = (bmp.height * scale).roundToInt()
+                val window = ((canvas.width - viewWidth) * xOffset).roundToInt()
+                val travel = minOf(drawWidth - viewWidth, viewWidth / 2).coerceAtLeast(0)
+                val pan = ((xOffset - 0.5f) * travel).roundToInt()
+                val left = window + (viewWidth - drawWidth) / 2 + pan
+                val top = (canvas.height - drawHeight) / 2
+                canvas.drawBitmap(bmp, null, Rect(left, top, left + drawWidth, top + drawHeight), paint)
             } finally {
                 holder.unlockCanvasAndPost(canvas)
             }
